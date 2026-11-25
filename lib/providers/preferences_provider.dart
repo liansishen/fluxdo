@@ -332,6 +332,9 @@ class AppPreferences {
   /// 表情风格:[EmojiHandler.followSite] 或 [EmojiHandler.selectableSets] 之一
   final String emojiStyle;
 
+  /// 看图页免点按钮直接划选文字（桌面端静默识别后左键拖选，移动端长按文字直达）
+  final bool imageDirectTextSelect;
+
   AppPreferences({
     required this.autoPanguSpacing,
     required this.displayPanguSpacing,
@@ -404,6 +407,7 @@ class AppPreferences {
     this.vscodeBodyStyle = VscodeBodyStyle.compact,
     this.vscodeCodeLanguage = VscodeCodeLanguage.java,
     this.emojiStyle = EmojiHandler.defaultPreference,
+    this.imageDirectTextSelect = true,
   });
 
   AppPreferences copyWith({
@@ -478,6 +482,7 @@ class AppPreferences {
     VscodeBodyStyle? vscodeBodyStyle,
     VscodeCodeLanguage? vscodeCodeLanguage,
     String? emojiStyle,
+    bool? imageDirectTextSelect,
   }) {
     return AppPreferences(
       autoPanguSpacing: autoPanguSpacing ?? this.autoPanguSpacing,
@@ -579,6 +584,8 @@ class AppPreferences {
       vscodeBodyStyle: vscodeBodyStyle ?? this.vscodeBodyStyle,
       vscodeCodeLanguage: vscodeCodeLanguage ?? this.vscodeCodeLanguage,
       emojiStyle: emojiStyle ?? this.emojiStyle,
+      imageDirectTextSelect:
+          imageDirectTextSelect ?? this.imageDirectTextSelect,
     );
   }
 }
@@ -683,6 +690,8 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _vscodeBodyStyleKey = 'pref_vscode_body_style';
   static const String _vscodeCodeLanguageKey = 'pref_vscode_code_language';
   static const String _emojiStyleKey = 'pref_emoji_style';
+  static const String _imageDirectTextSelectKey =
+      'pref_image_direct_text_select';
 
   PreferencesNotifier(this._prefs)
     : super(
@@ -820,6 +829,8 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           emojiStyle:
               _prefs.getString(_emojiStyleKey) ??
               EmojiHandler.defaultPreference,
+          imageDirectTextSelect:
+              _prefs.getBool(_imageDirectTextSelectKey) ?? true,
         ),
       ) {
     // 首次迁移即固定服务，避免新用户开启翻译后被识别成旧版 AI 用户。
@@ -1132,6 +1143,13 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     state = state.copyWith(emojiStyle: EmojiHandler.preference);
     TopicCardLayout.evictAll();
     await _prefs.setString(_emojiStyleKey, EmojiHandler.preference);
+  }
+
+  /// 看图页免点按钮直接划选文字开关
+  Future<void> setImageDirectTextSelect(bool enabled) async {
+    if (state.imageDirectTextSelect == enabled) return;
+    state = state.copyWith(imageDirectTextSelect: enabled);
+    await _prefs.setBool(_imageDirectTextSelectKey, enabled);
   }
 
   Future<void> setShowSignatures(bool enabled) async {

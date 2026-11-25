@@ -17,6 +17,7 @@ import '../../services/linux_webview_render_service.dart';
 import '../../services/toast_service.dart';
 import '../../utils/dialog_utils.dart';
 import '../../utils/blocked_user_filter.dart';
+import '../../utils/platform_utils.dart';
 import '../../widgets/ai/ai_model_select_sheet.dart';
 import '../../providers/sticker_provider.dart';
 import '../../services/sticker_market_service.dart';
@@ -187,6 +188,19 @@ List<SettingsGroup> buildPreferencesGroups(BuildContext context) {
                 ref.read(preferencesProvider.notifier).setExitOnSingleBack(v),
           ),
           condition: () => Platform.isAndroid,
+        ),
+        SwitchModel(
+          id: 'imageDirectTextSelect',
+          title: l10n.imageViewer_directTextSelect,
+          subtitle: PlatformUtils.isDesktop
+              ? l10n.imageViewer_directTextSelectDescDesktop
+              : l10n.imageViewer_directTextSelectDescMobile,
+          icon: Symbols.document_scanner_rounded,
+          getValue: (ref) =>
+              ref.watch(preferencesProvider).imageDirectTextSelect,
+          onChanged: (ref, v) => ref
+              .read(preferencesProvider.notifier)
+              .setImageDirectTextSelect(v),
         ),
       ],
     ),

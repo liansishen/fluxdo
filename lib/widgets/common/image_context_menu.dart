@@ -58,6 +58,10 @@ class ImageContextMenu {
     ImageLiftSpec? lift,
     /// 原始文件名(接口/cooked 提供):分享与「查看大图」的命名依据。
     String? fileName,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     final originalUrl = DiscourseImageUtils.getOriginalUrl(imageUrl);
 
@@ -75,6 +79,10 @@ class ImageContextMenu {
         quoteMarkdown: quoteMarkdown,
         heroTag: heroTag,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
+        editLabel: editLabel,
       );
     } else {
       _showMobileMenu(
@@ -90,6 +98,10 @@ class ImageContextMenu {
         heroTag: heroTag,
         lift: lift,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
+        editLabel: editLabel,
       );
     }
   }
@@ -107,6 +119,10 @@ class ImageContextMenu {
     String? quoteMarkdown,
     String? heroTag,
     String? fileName,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     final overlayRenderObject = Overlay.of(context).context.findRenderObject();
     if (overlayRenderObject is! RenderBox || !overlayRenderObject.hasSize) {
@@ -122,6 +138,10 @@ class ImageContextMenu {
         quoteMarkdown: quoteMarkdown,
         heroTag: heroTag,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
+        editLabel: editLabel,
       );
       return;
     }
@@ -131,6 +151,30 @@ class ImageContextMenu {
     );
 
     final items = <PopupMenuEntry<String>>[
+      if (onEdit != null)
+        PopupMenuItem(
+          value: 'edit',
+          child: _MenuItemRow(
+            icon: Symbols.edit_rounded,
+            label: editLabel ?? S.current.imageUpload_editImage,
+          ),
+        ),
+      if (onRecognize != null)
+        PopupMenuItem(
+          value: 'recognize',
+          child: _MenuItemRow(
+            icon: Symbols.document_scanner_rounded,
+            label: S.current.imageViewer_recognizeText,
+          ),
+        ),
+      if (onTranslate != null)
+        PopupMenuItem(
+          value: 'translate',
+          child: _MenuItemRow(
+            icon: Symbols.translate_rounded,
+            label: S.current.imageViewer_translateImage,
+          ),
+        ),
       if (showViewFullImage)
         PopupMenuItem(
           value: 'viewFull',
@@ -214,6 +258,9 @@ class ImageContextMenu {
         quoteMarkdown: quoteMarkdown,
         heroTag: heroTag,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
       );
     });
   }
@@ -232,8 +279,33 @@ class ImageContextMenu {
     String? heroTag,
     String? fileName,
     VoidCallback? onClose,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     return [
+      if (onEdit != null)
+        _MobileAction(
+          'edit',
+          Symbols.edit_rounded,
+          editLabel ?? S.current.imageUpload_editImage,
+          onEdit,
+        ),
+      if (onRecognize != null)
+        _MobileAction(
+          'recognize',
+          Symbols.document_scanner_rounded,
+          S.current.imageViewer_recognizeText,
+          onRecognize,
+        ),
+      if (onTranslate != null)
+        _MobileAction(
+          'translate',
+          Symbols.translate_rounded,
+          S.current.imageViewer_translateImage,
+          onTranslate,
+        ),
       if (showViewFullImage)
         _MobileAction(
           'viewFull',
@@ -347,6 +419,10 @@ class ImageContextMenu {
     String? heroTag,
     String? fileName,
     ImageLiftSpec? lift,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     final actions = _mobileActions(
       context: context,
@@ -360,6 +436,10 @@ class ImageContextMenu {
       heroTag: heroTag,
       fileName: fileName,
       onClose: onClose,
+      onEdit: onEdit,
+      onRecognize: onRecognize,
+      onTranslate: onTranslate,
+      editLabel: editLabel,
     );
 
     if (lift != null && lift.sourceContext.mounted) {
@@ -423,8 +503,17 @@ class ImageContextMenu {
     String? quoteMarkdown,
     String? heroTag,
     String? fileName,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
   }) {
     switch (action) {
+      case 'edit':
+        onEdit?.call();
+      case 'recognize':
+        onRecognize?.call();
+      case 'translate':
+        onTranslate?.call();
       case 'viewFull':
         ImageViewerPage.open(
           context,
