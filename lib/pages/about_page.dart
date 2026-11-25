@@ -29,6 +29,7 @@ class _AboutPageState extends State<AboutPage> {
   final UpdateService _updateService = UpdateService();
   String _version = '0.1.0';
   String _githubProxy = '';
+  bool? _checkBetaUpdates;
   int _versionTapCount = 0;
   DateTime? _lastVersionTapTime;
   bool _developerMode = false;
@@ -39,6 +40,7 @@ class _AboutPageState extends State<AboutPage> {
     _loadVersion();
     _loadDeveloperMode();
     _loadGithubProxy();
+    _loadCheckBetaUpdates();
   }
 
   void _onVersionTap() {
@@ -103,6 +105,20 @@ class _AboutPageState extends State<AboutPage> {
     }
   }
 
+  Future<void> _loadCheckBetaUpdates() async {
+    final enabled = await _updateService.getCheckBetaUpdates();
+    if (mounted) {
+      setState(() => _checkBetaUpdates = enabled);
+    }
+  }
+
+  Future<void> _setCheckBetaUpdates(bool enabled) async {
+    await _updateService.setCheckBetaUpdates(enabled);
+    if (mounted) {
+      setState(() => _checkBetaUpdates = enabled);
+    }
+  }
+
   Future<void> _showGithubProxyDialog() async {
     final result = await showAppDialog<String>(
       context: context,
@@ -149,15 +165,15 @@ class _AboutPageState extends State<AboutPage> {
       if (updateInfo.hasUpdate) {
         showAppDialog(
           context: context,
-          builder: (context) => UpdateDialog(
+          builder: (dialogContext) => UpdateDialog(
             updateInfo: updateInfo,
             onUpdate: () {
-              Navigator.of(context).pop();
+              Navigator.of(dialogContext).pop();
               UpdateCheckerHelper.handleUpdate(context, updateInfo);
             },
-            onCancel: () => Navigator.of(context).pop(),
+            onCancel: () => Navigator.of(dialogContext).pop(),
             onOpenReleasePage: () {
-              Navigator.of(context).pop();
+              Navigator.of(dialogContext).pop();
               _openInBrowser(updateInfo.releaseUrl);
             },
           ),
@@ -277,6 +293,21 @@ class _AboutPageState extends State<AboutPage> {
                   icon: Symbols.update_rounded,
                   title: context.l10n.about_checkUpdate,
                   onTap: _checkForUpdate,
+                ),
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  secondary: Icon(
+                    Icons.science_outlined,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  title: Text(context.l10n.about_checkBetaUpdates),
+                  value: _checkBetaUpdates ?? false,
+                  onChanged: _checkBetaUpdates == null
+                      ? null
+                      : _setCheckBetaUpdates,
                 ),
                 _buildListTile(
                   context,
