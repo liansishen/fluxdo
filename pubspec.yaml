@@ -123,6 +123,7 @@ dependencies:
   connectivity_plus: 7.0.0
   ota_update: ^7.1.0
   app_links: ^7.1.1
+  positioned_sliver_list: ^0.2.5
   chat_bottom_container: ^0.4.0
   # AVIF 解码器(libavif + dav1d)。之前在 v0.2.x 移除,但 native_animated_image
   # 内置的 zenavif (rav1d-safe) 在 ARM SIMD path 有 panic bug,会 crash app

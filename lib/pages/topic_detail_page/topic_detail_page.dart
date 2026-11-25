@@ -54,6 +54,7 @@ import '../../providers/theme_provider.dart';
 import '../../theme/mojian_theme.dart';
 import '../../theme/vscode_theme.dart';
 import '../reading_settings_page.dart';
+import '../topic_reader_page/topic_reader_page.dart';
 import '../../providers/selected_topic_provider.dart';
 import '../../providers/discourse_providers.dart';
 import '../../providers/message_bus_providers.dart';
@@ -1946,9 +1947,26 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
               MaterialPageRoute(builder: (_) => const ReadingSettingsPage()),
             );
           },
+          onReaderMode: _openReaderMode,
         );
       },
       itemBuilder: (context) => [
+        if (!detail.isPrivateMessage)
+          PopupMenuItem(
+            value: 'reader_mode',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Symbols.menu_book_rounded,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                const SizedBox(width: 12),
+                Text(context.l10n.topicDetail_readerMode),
+              ],
+            ),
+          ),
         if (canEditTopic)
           PopupMenuItem(
             value: 'edit_topic',
@@ -2107,6 +2125,17 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
       stream: detail.postStream.stream,
       onJumpToPostId: _jumpToPostByIdInTopic,
       title: detail.title,
+    );
+  }
+
+  Future<void> _openReaderMode() async {
+    final detail = ref.read(topicDetailProvider(_params)).value;
+    if (detail == null || !mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => TopicReaderPage(initialDetail: detail),
+      ),
     );
   }
 

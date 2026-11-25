@@ -66,4 +66,43 @@ void main() {
     expect(exported, 1);
     expect(toggled, 0);
   });
+
+  test('reader_mode 分发到纯净阅读回调', () {
+    var opened = 0;
+    handleTopicDetailMoreMenuSelection(
+      'reader_mode',
+      onEditTopic: () => fail('不应触发'),
+      onBookmark: () => fail('不应触发'),
+      onReadLater: () => fail('不应触发'),
+      onSubscribe: () => fail('不应触发'),
+      onMarkUnread: () => fail('不应触发'),
+      onMarkUnreadAll: () => fail('不应触发'),
+      onShareLink: () => fail('不应触发'),
+      onShareImage: () => fail('不应触发'),
+      onExport: () => fail('不应触发'),
+      onOpenInBrowser: () => fail('不应触发'),
+      onFilter: () => fail('不应触发'),
+      onReadingSettings: () => fail('不应触发'),
+      onReaderMode: () => opened++,
+    );
+    expect(opened, 1);
+  });
+
+  test('未传 onReaderMode 时选中 reader_mode 不抛异常', () {
+    handleTopicDetailMoreMenuSelection(
+      'reader_mode',
+      onEditTopic: () => fail('不应触发'),
+      onBookmark: () => fail('不应触发'),
+      onReadLater: () => fail('不应触发'),
+      onSubscribe: () => fail('不应触发'),
+      onMarkUnread: () => fail('不应触发'),
+      onMarkUnreadAll: () => fail('不应触发'),
+      onShareLink: () => fail('不应触发'),
+      onShareImage: () => fail('不应触发'),
+      onExport: () => fail('不应触发'),
+      onOpenInBrowser: () => fail('不应触发'),
+      onFilter: () => fail('不应触发'),
+      onReadingSettings: () => fail('不应触发'),
+    );
+  });
 }
