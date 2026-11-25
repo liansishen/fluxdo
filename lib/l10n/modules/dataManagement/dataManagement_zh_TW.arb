@@ -106,5 +106,9 @@
       }
     }
   },
-  "dataManagement_title": "資料管理"
+  "dataManagement_title": "資料管理",
+  "dataManagement_ocrModel": "離線文字辨識模型",
+  "dataManagement_ocrModelNotDownloaded": "未下載",
+  "dataManagement_clearOcrModelTitle": "刪除離線文字辨識模型",
+  "dataManagement_clearOcrModelContent": "刪除後可釋放本機儲存空間，下次使用圖片辨識或隱私打碼時可重新下載。"
 }

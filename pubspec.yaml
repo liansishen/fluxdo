@@ -13,6 +13,7 @@ workspace:
   - packages/common_ui
   - packages/enhanced_cookie_jar
   - packages/extended_image_lite
+  - packages/fluxdo_ocr
   - packages/fluxdo_render
   - packages/m3e_ui
   - packages/pangutext
@@ -88,6 +89,8 @@ dependencies:
     path: packages/m3e_ui
   paper_shaders:
     path: packages/paper_shaders
+  fluxdo_ocr:
+    path: packages/fluxdo_ocr
   fluxdo_render:
     path: packages/fluxdo_render
   flutter_local_notifications: ^21.0.0
@@ -156,6 +159,7 @@ dependencies:
   screen_brightness: ^2.1.11 # 播放器竖滑手势调 app 亮度
   just_audio: ^0.10.6 # 原生上传音频播放(FluxdoRender audioBuilder)
   just_audio_media_kit: ^2.1.0
+  yaml: ^3.1.4
   ffi: any
   # 性能诊断:掉帧时 app 内连接自身 VM Service 抓取当帧 timeline,
   # 自动归并出耗时 widget(debug/profile 有效,release 无 VM Service)
