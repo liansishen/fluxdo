@@ -112,6 +112,14 @@ class SegmentedCardItem extends StatelessWidget {
   final double outerRadius;
   final double innerRadius;
   final Color? color;
+
+  /// 分段模式下与下一项的间距，画在条目下方；懒加载列表逐项使用时传入。
+  /// 平铺模式下不留缝（实际值见 [gapOf]）。
+  final double gap;
+
+  /// 叠在条目轮廓上的描边（例如选中态）。
+  final BorderSide side;
+
   final Widget child;
 
   const SegmentedCardItem({
@@ -121,8 +129,31 @@ class SegmentedCardItem extends StatelessWidget {
     this.outerRadius = 20,
     this.innerRadius = 5,
     this.color,
+    this.gap = 0,
+    this.side = BorderSide.none,
     required this.child,
   });
+
+  /// 当前模式下条目之间实际留出的间距。
+  static double gapOf(BuildContext context, double gap) =>
+      (SegmentedCardStyle.of(context)?.flat ?? false) ? 0 : gap;
+
+  /// 条目轮廓的圆角：内容自带按压、水波纹等效果时用它对齐形状。
+  static BorderRadius borderRadiusOf(
+    BuildContext context, {
+    required int index,
+    required int count,
+    double outerRadius = 20,
+    double innerRadius = 5,
+  }) {
+    if (SegmentedCardStyle.of(context)?.flat ?? false) {
+      return BorderRadius.zero;
+    }
+    return BorderRadius.vertical(
+      top: Radius.circular(index == 0 ? outerRadius : innerRadius),
+      bottom: Radius.circular(index == count - 1 ? outerRadius : innerRadius),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -140,16 +171,26 @@ class SegmentedCardItem extends StatelessWidget {
     final background =
         color ?? theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLow;
 
-    return Material(
+    final item = Material(
       color: background,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(index == 0 ? outerRadius : innerRadius),
-          bottom: Radius.circular(index == count - 1 ? outerRadius : innerRadius),
+        borderRadius: borderRadiusOf(
+          context,
+          index: index,
+          count: count,
+          outerRadius: outerRadius,
+          innerRadius: innerRadius,
         ),
+        side: side,
       ),
       child: child,
     );
+    return index < count - 1 && gap > 0
+        ? Padding(
+            padding: EdgeInsets.only(bottom: gap),
+            child: item,
+          )
+        : item;
   }
 }
