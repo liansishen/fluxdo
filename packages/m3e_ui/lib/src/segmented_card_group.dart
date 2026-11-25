@@ -68,6 +68,9 @@ class SegmentedCardGroup extends StatelessWidget {
   /// 块背景色，默认跟随 cardTheme（surfaceContainerLow）
   final Color? color;
 
+  /// 向后兼容上游列表增删动画开关参数（当前保持静态布局）
+  final bool animateChanges;
+
   const SegmentedCardGroup({
     super.key,
     required this.children,
@@ -75,6 +78,7 @@ class SegmentedCardGroup extends StatelessWidget {
     this.innerRadius = 5,
     this.gap = 3,
     this.color,
+    this.animateChanges = true,
   });
 
   @override
