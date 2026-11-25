@@ -14,8 +14,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:native_animated_image/native_animated_image.dart'
     show NativeAnimatedImageProvider;
+import 'package:video_player_media_kit/video_player_media_kit.dart';
 
 import 'pages/appearance_page.dart';
 import 'pages/topics_page.dart';
@@ -220,6 +222,26 @@ Future<void> main(List<String> args) async {
   // Impeller 纹理上传并发,图密话题快滚 raster 尖峰的对症闸门,
   // 见 image_decode_gate.dart)。
   FluxdoWidgetsBinding.ensureInitialized();
+
+  // 桌面端注册 media_kit(libmpv) 音视频解码后端，必须在创建播放器实例之前完成。
+  if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+    try {
+      JustAudioMediaKit.ensureInitialized(
+        windows: Platform.isWindows,
+        linux: Platform.isLinux,
+      );
+    } catch (e) {
+      debugPrint('[Main] JustAudioMediaKit 初始化失败: $e');
+    }
+    try {
+      VideoPlayerMediaKit.ensureInitialized(
+        windows: Platform.isWindows,
+        linux: Platform.isLinux,
+      );
+    } catch (e) {
+      debugPrint('[Main] VideoPlayerMediaKit 初始化失败: $e');
+    }
+  }
 
   // 站点必须先于 Cookie、认证和预加载单例确定，同一引擎内不再改变。
   final sitePreferences = await SharedPreferences.getInstance();

@@ -145,6 +145,9 @@ dependencies:
   flutter_foreground_task: ^9.2.0  # Android 前台服务保活
 
   video_player: any
+  video_player_media_kit: ^2.0.0
+  media_kit_libs_windows_video: ^1.0.11
+  media_kit_libs_linux: ^1.2.1
   # 视频播放期间防熄屏(自绘播放器直接依赖)。1.4+ 依赖 package_info_plus ^9
   # / win32 ^6,与项目锁定的 device_info_plus 12.3.0(win32 ^5)和
   # package_info_plus ^8 冲突,停在 1.3.x。
@@ -152,6 +155,7 @@ dependencies:
   volume_controller: ^3.6.0 # 播放器竖滑手势调系统音量
   screen_brightness: ^2.1.11 # 播放器竖滑手势调 app 亮度
   just_audio: ^0.10.6 # 原生上传音频播放(FluxdoRender audioBuilder)
+  just_audio_media_kit: ^2.1.0
   ffi: any
   # 性能诊断:掉帧时 app 内连接自身 VM Service 抓取当帧 timeline,
   # 自动归并出耗时 widget(debug/profile 有效,release 无 VM Service)
