@@ -40,8 +40,8 @@ Future<ProviderContainer> _buildContainer() async {
       recentNotificationsProvider.overrideWith(
         _FakeRecentNotificationsNotifier.new,
       ),
-      notificationListProvider.overrideWith(
-        _FakeNotificationListNotifier.new,
+      notificationListProvider(NotificationReadFilter.all).overrideWith(
+        () => _FakeNotificationListNotifier(NotificationReadFilter.all),
       ),
     ],
   );
@@ -54,10 +54,13 @@ Future<ProviderContainer> _buildContainer() async {
 void main() {
   test('本地标记高优先级通知已读:三处列表/角标一起同步', () async {
     final container = await _buildContainer();
+    final historyProvider = notificationListProvider(
+      NotificationReadFilter.all,
+    );
     // 历史页已加载时也要跟着变;保持一个监听让 autoDispose 的它活着
-    final keepAlive = container.listen(notificationListProvider, (_, _) {});
+    final keepAlive = container.listen(historyProvider, (_, _) {});
     addTearDown(keepAlive.close);
-    await container.read(notificationListProvider.future);
+    await container.read(historyProvider.future);
 
     var count = container.read(notificationCountStateProvider);
     expect(count.allUnread, 2);
@@ -80,7 +83,7 @@ void main() {
     );
     expect(
       container
-          .read(notificationListProvider)
+          .read(historyProvider)
           .requireValue
           .firstWhere((n) => n.id == 1001)
           .read,
@@ -90,7 +93,10 @@ void main() {
 
   test('本地标记普通通知已读:只减普通计数,历史页未加载时不去创建它', () async {
     final container = await _buildContainer();
-    expect(container.exists(notificationListProvider), isFalse);
+    final historyProvider = notificationListProvider(
+      NotificationReadFilter.all,
+    );
+    expect(container.exists(historyProvider), isFalse);
 
     syncNotificationReadLocally(container, _regularUnread);
 
@@ -99,7 +105,7 @@ void main() {
     expect(count.unread, 0);
     expect(count.highPriority, 1);
     expect(
-      container.exists(notificationListProvider),
+      container.exists(historyProvider),
       isFalse,
       reason: '不能为了同步已读态触发历史页的列表请求',
     );
@@ -148,6 +154,8 @@ class _FakeRecentNotificationsNotifier extends RecentNotificationsNotifier {
 }
 
 class _FakeNotificationListNotifier extends NotificationListNotifier {
+  _FakeNotificationListNotifier(super.filter);
+
   @override
   Future<List<DiscourseNotification>> build() async => [
     _highPriorityUnread,

@@ -189,6 +189,7 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
       unreadHighPriorityNotifications:
           preloadedUser.unreadHighPriorityNotifications,
       allUnreadNotificationsCount: preloadedUser.allUnreadNotificationsCount,
+      groupedUnreadNotifications: preloadedUser.groupedUnreadNotifications,
       seenNotificationId: preloadedUser.seenNotificationId,
       notificationChannelPosition: preloadedUser.notificationChannelPosition,
       // can_assign 只在 CurrentUserSerializer(预加载/会话数据)里有,
@@ -218,6 +219,13 @@ final currentUserProvider = AsyncNotifierProvider<CurrentUserNotifier, User?>(
 /// 用于通知列表中没有 acting_user 时的默认头像
 final systemUserAvatarTemplateProvider = FutureProvider<String?>((ref) async {
   return PreloadedDataService().getSystemUserAvatarTemplate();
+});
+
+/// 站点通知类型表（服务端类型名 → 类型 id）
+final siteNotificationTypesProvider = FutureProvider<Map<String, int>>((
+  ref,
+) async {
+  return PreloadedDataService().getNotificationTypes();
 });
 
 /// 用户统计数据 Provider

@@ -7,28 +7,46 @@ mixin _NotificationsMixin on _DiscourseServiceBase {
   ///
   /// [silent]：后台预取用——带 silent 参数服务端不更新"已看到"位置（对齐
   /// 网页版 silent 拉取），请求本身也是低优先级、不触发过盾
+  /// 获取最近通知（recent 模式，非分页，用于快捷面板）
+  /// 会触发服务端 bump_last_seen_notification，重置未读计数
+  ///
+  /// 传入 [types]（服务端通知类型名）时只取这些类型，并以 silent 请求，
+  /// 不推进已读位置，与网页通知面板的分类标签一致。
   Future<NotificationListResponse> getRecentNotifications({
+    List<String>? types,
     bool silent = false,
   }) async {
+    final hasTypes = types != null && types.isNotEmpty;
+    final isSilent = silent || hasTypes;
     final response = await _dio.get(
       '/notifications',
       queryParameters: {
         'recent': true,
         'limit': 30,
-        if (silent) 'silent': true else 'bump_last_seen_reviewable': true,
+        if (hasTypes) 'filter_by_types': types.join(','),
+        if (isSilent) 'silent': true else 'bump_last_seen_reviewable': true,
       },
-      options: silent ? Options(extra: const {'isSilent': true}) : null,
+      options: isSilent ? Options(extra: const {'isSilent': true}) : null,
     );
     return NotificationListResponse.fromJson(response.data);
   }
 
   /// 获取通知列表（默认模式，支持完整分页）
-  Future<NotificationListResponse> getNotifications({int? offset}) async {
+  ///
+  /// [filter] 为 `read` / `unread` 时只返回对应已读状态；服务端分页模式
+  /// 不支持按类型筛选。
+  Future<NotificationListResponse> getNotifications({
+    int? offset,
+    String? filter,
+  }) async {
     final queryParams = <String, dynamic>{
       'limit': 60,
     };
     if (offset != null) {
       queryParams['offset'] = offset;
+    }
+    if (filter != null) {
+      queryParams['filter'] = filter;
     }
 
     final response = await _dio.get(
@@ -41,6 +59,14 @@ mixin _NotificationsMixin on _DiscourseServiceBase {
   /// 标记所有通知为已读
   Future<void> markAllNotificationsRead() async {
     await _dio.put('/notifications/mark-read');
+  }
+
+  /// 将指定类型（服务端通知类型名）的通知全部标为已读
+  Future<void> markNotificationsReadByTypes(List<String> types) async {
+    await _dio.put(
+      '/notifications/mark-read',
+      data: {'dismiss_types': types.join(',')},
+    );
   }
 
   /// 标记单条通知为已读

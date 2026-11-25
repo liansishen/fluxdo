@@ -857,7 +857,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
 
   /// 用户动作分页助手
   static final _actionsPaginationHelper = PaginationHelpers.forList<UserAction>(
-    keyExtractor: (a) => '${a.topicId}_${a.postNumber}_${a.actionType}',
+    keyExtractor: (a) => a.dedupeKey,
     expectedPageSize: 30,
   );
 

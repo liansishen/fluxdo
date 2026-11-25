@@ -1,6 +1,33 @@
 // 用户操作记录
 import 'package:fluxdo/utils/avatar_url.dart';
 import '../utils/time_utils.dart';
+import 'topic.dart';
+
+/// 活动中的帖子作者与发起点赞、回应的用户是两个身份。
+TopicUser? _readPostAuthor(Map<String, dynamic>? post) {
+  if (post == null) return null;
+  final embeddedUser = post['user'] as Map<String, dynamic>?;
+  final user = embeddedUser ?? post;
+  final username = user['username'] as String?;
+  if (username == null || username.isEmpty) return null;
+  return TopicUser(
+    id: (embeddedUser?['id'] ?? post['user_id']) as int? ?? 0,
+    username: username,
+    name: user['name'] as String?,
+    avatarTemplate: user['avatar_template'] as String? ?? '',
+  );
+}
+
+TopicUser? _readUser(Map<String, dynamic>? user) {
+  final username = user?['username'] as String?;
+  if (username == null || username.isEmpty) return null;
+  return TopicUser(
+    id: user!['id'] as int? ?? 0,
+    username: username,
+    name: user['name'] as String?,
+    avatarTemplate: user['avatar_template'] as String? ?? '',
+  );
+}
 
 /// 用户操作类型
 class UserActionType {
@@ -8,6 +35,11 @@ class UserActionType {
   static const int wasLiked = 2;    // 被点赞
   static const int newTopic = 4;    // 创建话题
   static const int reply = 5;       // 回复
+  static const int response = 6;    // 被回复
+  static const int mention = 7;     // 被提及
+  static const int quote = 9;       // 被引用
+  static const int edit = 11;       // 帖子被编辑
+  static const int linked = 17;     // 帖子被链接
 }
 
 class UserAction {
@@ -17,10 +49,12 @@ class UserAction {
   final String? slug;
   final int? postNumber;
   final String? username;
+  final String? actingName;
   final String? avatarTemplate;
   final DateTime? actingAt;
   final int? categoryId;
   final String? excerpt;
+  final TopicUser? author;
 
   const UserAction({
     this.actionType,
@@ -29,10 +63,12 @@ class UserAction {
     this.slug,
     this.postNumber,
     this.username,
+    this.actingName,
     this.avatarTemplate,
     this.actingAt,
     this.categoryId,
     this.excerpt,
+    this.author,
   });
 
   factory UserAction.fromJson(Map<String, dynamic> json) {
@@ -43,10 +79,27 @@ class UserAction {
       slug: json['slug'] as String?,
       postNumber: json['post_number'] as int?,
       username: json['acting_username'] as String? ?? json['username'] as String?,
+      actingName: json['acting_name'] as String? ?? json['name'] as String?,
       avatarTemplate: json['acting_avatar_template'] as String? ?? json['avatar_template'] as String?,
       actingAt: TimeUtils.parseUtcTime(json['acting_at'] as String? ?? json['created_at'] as String?),
       categoryId: json['category_id'] as int?,
       excerpt: json['excerpt'] as String?,
+      author: _readPostAuthor(json),
+    );
+  }
+
+  /// 列表去重键。同一帖子可能有多人动作（如多人点赞），需带上动作者。
+  String get dedupeKey => '${topicId}_${postNumber}_${actionType}_$username';
+
+  /// 发起这条动作的用户（点赞人、回复人等），缺字段时为 null。
+  TopicUser? get actor {
+    final name = username;
+    if (name == null || name.isEmpty) return null;
+    return TopicUser(
+      id: 0,
+      username: name,
+      name: actingName,
+      avatarTemplate: avatarTemplate ?? '',
     );
   }
 
@@ -79,6 +132,11 @@ class UserReaction {
   final String? excerpt;
   final String? reactionValue;
   final DateTime? createdAt;
+  final TopicUser? author;
+
+  /// 做出回应的用户；收到的回应里是对方，发出的回应里是本人。
+  final TopicUser? actor;
+  final int? categoryId;
 
   const UserReaction({
     required this.id,
@@ -89,6 +147,9 @@ class UserReaction {
     this.excerpt,
     this.reactionValue,
     this.createdAt,
+    this.author,
+    this.actor,
+    this.categoryId,
   });
 
   factory UserReaction.fromJson(Map<String, dynamic> json) {
@@ -104,6 +165,9 @@ class UserReaction {
       excerpt: post?['excerpt'] as String?,
       reactionValue: reaction?['reaction_value'] as String?,
       createdAt: TimeUtils.parseUtcTime(json['created_at'] as String?),
+      author: _readPostAuthor(post),
+      actor: _readUser(json['user'] as Map<String, dynamic>?),
+      categoryId: post?['category_id'] as int?,
     );
   }
 }
@@ -141,6 +205,11 @@ class UserBoost {
   final String? excerpt;
   final String cooked;
   final DateTime? createdAt;
+  final TopicUser? author;
+
+  /// Boost 的人；收到的 Boost 里是对方，发出的 Boost 里是本人。
+  final TopicUser? booster;
+  final int? categoryId;
 
   const UserBoost({
     required this.id,
@@ -151,6 +220,9 @@ class UserBoost {
     this.excerpt,
     required this.cooked,
     this.createdAt,
+    this.author,
+    this.booster,
+    this.categoryId,
   });
 
   factory UserBoost.fromJson(Map<String, dynamic> json) {
@@ -175,6 +247,9 @@ class UserBoost {
       excerpt: post?['excerpt'] as String?,
       cooked: json['cooked'] as String? ?? '',
       createdAt: TimeUtils.parseUtcTime(json['created_at'] as String?),
+      author: _readPostAuthor(post),
+      booster: _readUser(json['user'] as Map<String, dynamic>?),
+      categoryId: post?['category_id'] as int?,
     );
   }
 }
@@ -200,6 +275,8 @@ class SolvedPost {
   final String? topicTitle;
   final String? excerpt;
   final DateTime? createdAt;
+  final TopicUser? author;
+  final int? categoryId;
 
   const SolvedPost({
     required this.postId,
@@ -208,6 +285,8 @@ class SolvedPost {
     this.topicTitle,
     this.excerpt,
     this.createdAt,
+    this.author,
+    this.categoryId,
   });
 
   factory SolvedPost.fromJson(Map<String, dynamic> json) {
@@ -218,6 +297,8 @@ class SolvedPost {
       topicTitle: json['topic_title'] as String?,
       excerpt: json['excerpt'] as String?,
       createdAt: TimeUtils.parseUtcTime(json['created_at'] as String?),
+      author: _readPostAuthor(json),
+      categoryId: json['category_id'] as int?,
     );
   }
 }
