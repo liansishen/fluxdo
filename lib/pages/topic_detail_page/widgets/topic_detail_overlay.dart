@@ -11,7 +11,7 @@ import '../../../theme/vscode_theme.dart';
 import '../../../utils/responsive.dart';
 import '../../../widgets/topic/topic_progress.dart';
 import 'mojian_reader_chrome.dart';
-import 'topic_bottom_bar.dart';
+import 'topic_legacy_toolbar.dart';
 import 'topic_progress_gestures.dart';
 
 /// 话题详情页浮层
@@ -95,7 +95,7 @@ class TopicDetailOverlay extends StatelessWidget {
     this.currentPostNumberListenable,
   });
 
-  TopicBottomBar _bottomBar({bool docked = false}) => TopicBottomBar(
+  TopicLegacyToolbar _bottomBar({bool docked = false}) => TopicLegacyToolbar(
     onScrollToTop: onScrollToTop,
     onShare: onShare,
     onShareAsImage: onShareAsImage,
@@ -297,7 +297,7 @@ class TopicDetailOverlay extends StatelessWidget {
               right: 0,
               bottom: showBottomBar
                   ? barHeight
-                  : barHeight - TopicBottomBar.dockedHeight,
+                  : barHeight - TopicLegacyToolbar.dockedHeight,
               child: child!,
             ),
           ),

@@ -356,10 +356,6 @@ class _BoostInputSheetState extends ConsumerState<_BoostInputSheet> {
                 ],
               ),
             ),
-
-          // 底部安全区(面板打开时安全区已计入面板高度)
-          if (!_showEmojiPanel)
-            SizedBox(height: MediaQuery.of(context).padding.bottom),
         ],
       ),
     );

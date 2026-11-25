@@ -260,6 +260,7 @@ class GlassSurface extends StatefulWidget {
     this.tintColor,
     this.enabled = true,
     this.drawFallbackBorder = true,
+    this.drawOpticalBorder = true,
     this.fallbackBorderRadius,
     this.child,
   });
@@ -286,6 +287,9 @@ class GlassSurface extends StatefulWidget {
 
   /// 外壳自绘边缘光时关闭，避免均匀描边与方向性描边叠加。
   final bool drawFallbackBorder;
+
+  /// 自绘形变边缘时关闭，防止规则透镜描边露出实际轮廓。
+  final bool drawOpticalBorder;
 
   /// 外壳的方向性降级描边半径。由本实例按实际路径绘制，避免加载中或
   /// shader 加载失败时，外壳误判 GPU 能力而漏掉描边。
@@ -458,7 +462,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
               ),
             ),
           ),
-        if (useShader)
+        if (useShader && widget.drawOpticalBorder)
           Positioned.fill(
             child: IgnorePointer(
               child: LayoutBuilder(

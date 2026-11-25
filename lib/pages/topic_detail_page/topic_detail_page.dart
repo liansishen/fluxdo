@@ -87,7 +87,7 @@ import 'controllers/topic_toc_controller.dart';
 import 'widgets/nested_post_list.dart';
 import 'widgets/invite_private_message_dialog.dart';
 import 'widgets/mojian_reader_chrome.dart';
-import 'widgets/topic_bottom_bar.dart';
+import 'widgets/topic_legacy_toolbar.dart';
 import 'widgets/shared_issue_button.dart';
 import 'widgets/topic_detail_overlay.dart';
 import 'widgets/topic_post_list.dart';
@@ -1328,7 +1328,7 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
             : () => Navigator.of(context).maybePop(),
         actions: [
           if (detail != null)
-            TopicBottomBar(
+            TopicLegacyToolbar(
               onScrollToTop: _scrollToTop,
               onShare: _shareTopic,
               onShareAsImage: _shareAsImage,
@@ -2573,7 +2573,7 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
             bottom =
                 MojianReaderBar.height +
                 bottomPadding +
-                (showBottomBar ? TopicBottomBar.dockedHeight : 0) +
+                (showBottomBar ? TopicLegacyToolbar.dockedHeight : 0) +
                 12;
           } else if (mojianMode == MojianReaderMode.timeline) {
             bottom = (showBottomBar ? 80 : 16 + bottomPadding) + 12;
@@ -2619,7 +2619,7 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage>
                   ? math.max(
                       120.0,
                       MojianReaderBar.height +
-                          TopicBottomBar.dockedHeight +
+                          TopicLegacyToolbar.dockedHeight +
                           bottomPadding +
                           12,
                     )
