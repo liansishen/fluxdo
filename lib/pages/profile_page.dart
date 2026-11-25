@@ -42,6 +42,7 @@ import 'drafts_page.dart';
 import 'pending_posts_page.dart';
 import 'private_messages_page.dart';
 import 'chat/chat_list_page.dart';
+import 'groups_page.dart';
 import 'invite_links_page.dart';
 import '../providers/ldc_providers.dart';
 import '../widgets/ldc_balance_card.dart';
@@ -1042,6 +1043,15 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const ChatListPage()),
+          ),
+        ),
+        _buildOptionTile(
+          icon: Symbols.groups_rounded,
+          iconColor: Colors.blueGrey,
+          title: context.l10n.userProfile_groups,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const GroupsPage()),
           ),
         ),
         _buildOptionTile(
