@@ -135,6 +135,7 @@ class TopicDetailNotifier extends AsyncNotifier<TopicDetail> {
   final Map<int, bool> _needsRetry = {};
   /// 过滤视图按 stream id 翻页时每页条数
   static const int _streamPageSize = 20;
+  static const int postPageSize = _streamPageSize;
 
   /// 当前帖子流窗口(state 无数据时为 null)
   PostStreamWindow? get _window {

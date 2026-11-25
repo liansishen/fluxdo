@@ -5,8 +5,7 @@ import 'package:flutter/rendering.dart' show RenderCustomPaint;
 import 'package:fluxdo/l10n/s.dart';
 import 'package:fluxdo/pages/topic_detail_page/widgets/topic_bar_gestures.dart';
 import 'package:fluxdo/pages/topic_detail_page/widgets/topic_bottom_bar.dart';
-// TODO(Step 4C): 恢复末尾 TopicDetailOverlay 用例时取消注释
-// import 'package:fluxdo/pages/topic_detail_page/widgets/topic_detail_overlay.dart';
+import 'package:fluxdo/pages/topic_detail_page/widgets/topic_detail_overlay.dart';
 import 'package:fluxdo/pages/topic_detail_page/widgets/topic_filter_controls.dart';
 import 'package:fluxdo/pages/topic_detail_page/widgets/topic_floating_bar_edge.dart';
 import 'package:fluxdo/pages/topic_detail_page/widgets/topic_progress_track.dart';
@@ -658,6 +657,74 @@ void main() {
     expect(commits, isEmpty);
   });
 
-  // 注：'底栏首次可见才展示引导，拖动后打开其他话题也不再弹出' 依赖 Step 4C 升级的新版 TopicDetailOverlay，
-  // 已暂缓至 Step 4C 改造完成 TopicDetailOverlay 后从 scratch/p4/upstream 恢复并验证。
+  testWidgets('底栏首次可见才展示引导，拖动后打开其他话题也不再弹出', (tester) async {
+    final visible = ValueNotifier(false);
+    final back = ValueNotifier(false);
+    addTearDown(visible.dispose);
+    addTearDown(back.dispose);
+    Future<void> showTopic(int id) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: TranslationProvider(
+            child: MaterialApp(
+              navigatorKey: navigatorKey,
+              home: Scaffold(
+                body: TopicDetailOverlay(
+                  key: ValueKey(id),
+                  showBottomBarListenable: visible,
+                  showBackToTopListenable: back,
+                  streamIndexListenable: current,
+                  totalCount: 10000,
+                  hasMoreBefore: false,
+                  replyEntryState: TopicReplyEntryState.reply,
+                  onReplyEntryTap: () {},
+                  onScrollToTop: () {},
+                  onOpenTimeline: () {},
+                  bookmarked: false,
+                  onBookmark: () {},
+                  onGestureAction: actions.add,
+                  onScrubCommit: commits.add,
+                  filter: const TopicFilterControls(),
+                  replyEntryKey: GlobalKey(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final hint = find.descendant(
+      of: find.byKey(const ValueKey('bar_gesture_hint')),
+      matching: find.byType(AnimatedOpacity),
+    );
+    double opacity() => tester.widget<AnimatedOpacity>(hint).opacity;
+    await showTopic(1);
+    expect(opacity(), 0);
+    final collapsed = find.descendant(
+      of: find.byKey(const ValueKey('collapsed_progress_line')),
+      matching: find.byType(TopicProgressTrack),
+    );
+    current.value = 5001;
+    await tester.pump();
+    expect(
+      tester.getSize(collapsed).height,
+      TopicBottomBarMetrics.progressLineHeight,
+    );
+    await expectReadingColors(tester, collapsed, 5000 / 9999);
+    visible.value = true;
+    await tester.pumpAndSettle();
+    expect(opacity(), 1);
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byType(TopicBarGestures)),
+    );
+    await finger.moveBy(const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    expect(opacity(), 0);
+    await finger.up();
+    await showTopic(2);
+    expect(opacity(), 0);
+  });
 }

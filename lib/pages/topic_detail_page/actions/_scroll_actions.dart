@@ -9,9 +9,10 @@ extension _ScrollActions on _TopicDetailPageState {
 
     _scheduleCheckTitleVisibility();
     _controller.handleScroll();
+    _handleScrollDeltaForJumpHistory();
     // TOC scroll-spy(内部节流;无目录时零开销)
     _tocController.scheduleSpyUpdate();
-    if (_isNestedView) return;
+    if (_isNestedView || _controller.progressLoad.value != null) return;
 
     final params = _params;
     final detailAsync = ref.read(topicDetailProvider(params));
@@ -64,6 +65,7 @@ extension _ScrollActions on _TopicDetailPageState {
 
     // 记录当前浏览位置，用于布局切换时恢复
     _controller.updateViewportPostNumber(postNumber);
+    _observeReadingForJumpHistory();
     final positionNotifier = ref.read(
       detailScrollPositionProvider((
         topicId: widget.topicId,
@@ -107,25 +109,17 @@ extension _ScrollActions on _TopicDetailPageState {
     final gate = jumpTarget ?? initialPostNumber;
     if (gate == null || gate == 0) return null;
 
-    if (jumpTarget != null) {
-      for (int i = 0; i < posts.length; i++) {
-        if (posts[i].postNumber >= jumpTarget) {
-          return (
-            index: i,
-            shouldHighlight: !_controller.skipNextJumpHighlight,
-          );
-        }
-      }
-    } else if (dividerPostIndex != null && dividerPostIndex < posts.length) {
+    if (jumpTarget == null &&
+        dividerPostIndex != null &&
+        dividerPostIndex < posts.length) {
       return (index: dividerPostIndex, shouldHighlight: true);
-    } else if (initialPostNumber != null && initialPostNumber > 0) {
-      for (int i = 0; i < posts.length; i++) {
-        if (posts[i].postNumber >= initialPostNumber) {
-          return (index: i, shouldHighlight: true);
-        }
-      }
     }
-    return null;
+    final index = TopicDetailController.postIndexAtOrAfter(posts, gate);
+    if (index == null) return null;
+    return (
+      index: index,
+      shouldHighlight: jumpTarget == null || !_controller.skipNextJumpHighlight,
+    );
   }
 
   /// 初始定位前预置进度条楼层
@@ -159,6 +153,7 @@ extension _ScrollActions on _TopicDetailPageState {
     final streamIndex = detail.postStream.stream.indexOf(targetPost.id);
     if (streamIndex != -1) {
       _controller.updateStreamIndex(streamIndex + 1);
+      _controller.readingPositionNotifier.value = streamIndex.toDouble();
     }
   }
 
@@ -170,46 +165,49 @@ extension _ScrollActions on _TopicDetailPageState {
 
   void _updateVisiblePosts(Set<int> visiblePostNumbers) {
     _controller.updateVisiblePosts(visiblePostNumbers);
+    _observeReadingForJumpHistory();
   }
 
   Future<void> _scrollToTop() async {
-    final params = _params;
-    final rawDetail = ref.read(topicDetailProvider(params)).value;
-    // postIndex 数学必须基于与列表渲染一致的过滤后数据
-    final detail = rawDetail == null ? null : _filteredDetail(rawDetail);
+    await _runReadingJump((attempt) async {
+      final params = _params;
+      final rawDetail = ref.read(topicDetailProvider(params)).value;
+      // postIndex 数学必须基于与列表渲染一致的过滤后数据
+      final detail = rawDetail == null ? null : _filteredDetail(rawDetail);
 
-    if (detail != null &&
-        detail.postStream.posts.isNotEmpty &&
-        detail.postStream.posts.first.postNumber == 1) {
-      final posts = detail.postStream.posts;
-      // 顶部可平滑滚达的条件（观测而非预测）：
-      // - center 就是首段（before 侧为空，min 恒为真实值），或
-      // - segment 0 已挂载 ⇒ before 列表末端子项已 build ⇒ 列表总高
-      //   已钉死为真实值（SliverList 对已实现的尾项返回精确 extent）。
-      // 此时 minScrollExtent 精确且动画期间稳定，animateTo 可准确到顶。
-      final centerAtFirstSegment =
-          _controller.findCenterPostIndex(posts) == 0 &&
-          _controller.scrollIndexForPostIndex(0) == 0;
-      if (centerAtFirstSegment ||
-          _controller.scrollController.tagMap.containsKey(0)) {
-        _controller.scrollToTop();
-      } else {
+      if (_isNestedView) {
+        await _controller.scrollToTop();
+        return _jumpHistory.isCurrent(attempt);
+      }
+
+      if (detail != null &&
+          detail.postStream.posts.isNotEmpty &&
+          detail.postStream.posts.first.postNumber == 1) {
+        final posts = detail.postStream.posts;
+        // 顶部可平滑滚达的条件（观测而非预测）：
+        // - center 就是首段（before 侧为空，min 恒为真实值），或
+        // - segment 0 已挂载 ⇒ before 列表末端子项已 build ⇒ 列表总高
+        //   已钉死为真实值（SliverList 对已实现的尾项返回精确 extent）。
+        // 此时 minScrollExtent 精确且动画期间稳定，animateTo 可准确到顶。
+        final centerAtFirstSegment =
+            _controller.findCenterPostIndex(posts) == 0 &&
+            _controller.scrollIndexForPostIndex(0) == 0;
+        if (centerAtFirstSegment ||
+            _controller.scrollController.tagMap.containsKey(0)) {
+          await _controller.scrollToTop();
+          return _jumpHistory.isCurrent(attempt);
+        }
         // 远距：min 是对未构建区的估算，animateTo 会停在过期目标上。
         // 与页内远跳同机制：center 重锚到 1 楼，offset 0 构造性即顶部
         // （centerPostIndex==0 分支会把 header 一并编入 center 组）
         _controller.jumpToPostLocally(1);
         _controller.skipNextJumpHighlight = true; // 回顶不高亮 1 楼
         if (mounted) setState(() {});
+        return _controller.positioningComplete;
       }
-      return;
-    }
 
-    debugPrint('[TopicDetail] First post not loaded, reloading from post 1');
-    _controller.prepareJumpToPost(1);
-    _controller.skipNextJumpHighlight = false;
-
-    final notifier = ref.read(topicDetailProvider(params).notifier);
-    await notifier.reloadWithPostNumber(1);
+      return _positionAtPost(1, attempt);
+    });
   }
 
   /// J 键：跳到下一帖
@@ -265,7 +263,7 @@ extension _ScrollActions on _TopicDetailPageState {
     }
     _controller.updateSelectedPostIndicator(targetPostNumber);
     _selectShortcutPostNumber(detail, targetPostNumber);
-    await _jumpToPostInTopic(targetPostNumber);
+    await _jumpToPostInTopic(targetPostNumber, recordHistory: false);
   }
 
   int _resolveNavigationAnchorPostNumber(List<Post> posts, int delta) {
@@ -439,10 +437,26 @@ extension _ScrollActions on _TopicDetailPageState {
     return true;
   }
 
-  Future<void> _scrollToPost(int postNumber) async {
+  Future<void> _scrollToPost(
+    int postNumber, {
+    bool recordHistory = true,
+    bool coalesceExplore = false,
+  }) async {
+    await _runReadingJump(
+      (attempt) => _positionAtPost(postNumber, attempt),
+      recordHistory: recordHistory,
+      coalesceExplore: coalesceExplore,
+    );
+  }
+
+  Future<bool> _positionAtPost(
+    int postNumber,
+    TopicJumpAttempt attempt, {
+    bool switchToFlat = false,
+  }) async {
     final params = _params;
     final rawDetail = ref.read(topicDetailProvider(params)).value;
-    if (rawDetail == null) return;
+    if (rawDetail == null) return false;
     _controller.selectKeyboardPostNumber(postNumber);
 
     // postIndex 供 isPostRendered/scrollToPost 查滚动映射表，映射表由
@@ -452,14 +466,69 @@ extension _ScrollActions on _TopicDetailPageState {
     final postIndex = posts.indexWhere((p) => p.postNumber == postNumber);
 
     if (postIndex == -1) {
-      debugPrint(
-        '[TopicDetail] Post $postNumber not in list, reloading with new postNumber',
+      final notifier = ref.read(topicDetailProvider(params).notifier);
+      final mode = notifier.viewMode;
+      final service = ref.read(discourseServiceProvider);
+      var loaded = mode.jumpPolicy == TopicJumpPolicy.cancelFilter
+          ? await service.getTopicDetail(widget.topicId, postNumber: postNumber)
+          : await service.getTopicDetail(
+              widget.topicId,
+              postNumber: postNumber,
+              filter: mode.filter,
+              usernameFilters: mode.usernameFilters,
+              filterTopLevelReplies: mode.filterTopLevelReplies,
+            );
+      if (!mounted || !_jumpHistory.isCurrent(attempt)) return false;
+      var clearFilters = mode.jumpPolicy == TopicJumpPolicy.cancelFilter;
+      if (!clearFilters &&
+          mode.jumpPolicy == TopicJumpPolicy.reloadThenVerify &&
+          (!loaded.postStream.posts.any((p) => p.postNumber == postNumber) ||
+              mode.shouldFallbackAfterJump(loaded))) {
+        loaded = await service.getTopicDetail(
+          widget.topicId,
+          postNumber: postNumber,
+        );
+        clearFilters = true;
+      }
+      if (!mounted || !_jumpHistory.isCurrent(attempt)) return false;
+      // 筛选在请求途中发生变化时，结果不再属于当前视图。
+      if ((_isNestedView && !switchToFlat) || notifier.viewMode != mode) {
+        return false;
+      }
+      final visible = _filteredDetail(loaded).postStream.posts;
+      final targetIndex = TopicDetailController.postIndexAtOrAfter(
+        visible,
+        postNumber,
       );
-      _controller.prepareJumpToPost(postNumber);
+      final target = targetIndex == null
+          ? visible.lastOrNull
+          : visible[targetIndex];
+      if (target == null) {
+        ToastService.showInfo(context.l10n.error_notFoundOrDeleted);
+        return false;
+      }
+      if (target.postNumber != postNumber) {
+        ToastService.showInfo(context.l10n.topicDetail_returnPostUnavailable);
+      }
+      if (switchToFlat) {
+        setState(() {
+          _isNestedView = false;
+          _nestedReadingSession.enabled = false;
+        });
+      }
+      _controller.prepareJumpToPost(target.postNumber);
       _controller.skipNextJumpHighlight = false;
+      notifier.replaceTopicForJump(loaded, clearFilters: clearFilters);
+      return _controller.positioningComplete;
+    }
 
-      await _reloadForJump(postNumber: postNumber);
-      return;
+    if (switchToFlat) {
+      setState(() {
+        _isNestedView = false;
+        _nestedReadingSession.enabled = false;
+      });
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_jumpHistory.isCurrent(attempt)) return false;
     }
 
     // 计算距离，如果距离过大直接使用本地跳转
@@ -479,8 +548,15 @@ extension _ScrollActions on _TopicDetailPageState {
       }
     }
 
+    final positionRevision = _controller.positionRevision;
     if (!forceLocalJump && _controller.isPostRendered(postIndex)) {
       final positioned = await _controller.scrollToPost(postNumber, posts);
+      if (!mounted ||
+          !_jumpHistory.isCurrent(attempt) ||
+          _controller.keyboardSelectedPostNumber != postNumber ||
+          _controller.positionRevision != positionRevision) {
+        return false;
+      }
       forceLocalJump = !positioned;
       if (!positioned) {
         FrameJankMonitor.logEvent(
@@ -495,14 +571,21 @@ extension _ScrollActions on _TopicDetailPageState {
       // _finalizeInitialPosition，由 build 里的初始定位块统一触发）
       _controller.jumpToPostLocally(postNumber);
       if (mounted) setState(() {});
+      if (!await _controller.positioningComplete) return false;
     }
+    if (!mounted || !_jumpHistory.isCurrent(attempt)) return false;
     _controller.triggerHighlight(postNumber);
+    return true;
   }
 
-  Future<void> _scrollToPostById(int postId) async {
+  Future<bool> _scrollToPostById(
+    int postId, {
+    required int streamIndex,
+    required TopicJumpAttempt attempt,
+  }) async {
     final params = _params;
     final rawDetail = ref.read(topicDetailProvider(params)).value;
-    if (rawDetail == null) return;
+    if (rawDetail == null) return false;
     // 同 _scrollToPost：postIndex 与滚动映射表基于同一份过滤后列表
     final detail = _filteredDetail(rawDetail);
 
@@ -523,20 +606,25 @@ extension _ScrollActions on _TopicDetailPageState {
         }
       }
 
+      final positionRevision = _controller.positionRevision;
       if (!forceLocalJump && _controller.isPostRendered(postIndex)) {
-        // 同 _scrollToPost：走 jumpTo 而非 animateTo，避免触底回弹；
-        // jumpTo 后仍复查是否收敛，未收敛降级本地锚点（SCROLL-FUSE）
-        final scrollIndex = _controller.scrollIndexForPostIndex(postIndex);
-        await _controller.scrollController.jumpToRenderedScrollIndex(
-          scrollIndex,
+        final positioned = await _controller.scrollToPost(
+          post.postNumber,
+          posts,
+          confirmedStreamIndex: streamIndex,
         );
-        forceLocalJump = !_controller.scrollController
-            .isIndexStateInLayoutRange(scrollIndex);
+        if (!mounted ||
+            !_jumpHistory.isCurrent(attempt) ||
+            _controller.keyboardSelectedPostNumber != post.postNumber ||
+            _controller.positionRevision != positionRevision) {
+          return false;
+        }
+        forceLocalJump = !positioned;
         if (forceLocalJump) {
           FrameJankMonitor.logEvent(
             'SCROLL-FUSE',
             'scrollToPostById 未收敛，切换本地锚点：'
-                'post=${post.postNumber} index=$scrollIndex',
+                'post=${post.postNumber} index=${_controller.scrollIndexForPostIndex(postIndex)}',
             persistWhenStopped: true,
           );
         }
@@ -545,37 +633,88 @@ extension _ScrollActions on _TopicDetailPageState {
         // 同 _scrollToPost：center 换锚构造性定位
         _controller.jumpToPostLocally(post.postNumber);
         if (mounted) setState(() {});
+        if (!await _controller.positioningComplete) return false;
       }
+      if (!mounted || !_jumpHistory.isCurrent(attempt)) return false;
       _controller.triggerHighlight(post.postNumber);
-      return;
+      return true;
     }
 
-    debugPrint(
-      '[TopicDetail] Post ID $postId not in loaded posts, fetching post info...',
-    );
+    return _loadProgressWindow(detail, streamIndex, attempt);
+  }
 
+  Future<bool> _loadProgressWindow(
+    TopicDetail detail,
+    int streamIndex,
+    TopicJumpAttempt attempt,
+  ) async {
+    final stream = detail.postStream.stream;
+    final targetIndex = streamIndex - 1;
+    final postId = stream[targetIndex];
+    if (_controller.progressLoad.value?.postId == postId) return false;
+    final load = _controller.beginProgressLoad(postId, streamIndex);
+    final nested = _isNestedView;
+    // 与服务端按楼号取窗口的做法一致，留四分之一页在目标前面。
+    final count = math.min(TopicDetailNotifier.postPageSize, stream.length);
+    final start = (targetIndex - count ~/ 4).clamp(0, stream.length - count);
+    final end = start + count;
+    final ids = nested ? [postId] : stream.sublist(start, end);
+    final loadedIds = detail.postStream.posts.map((post) => post.id).toSet();
+    final missing = ids.where((id) => !loadedIds.contains(id)).toList();
+    final PostStream window;
     try {
-      final service = DiscourseService();
-      final postStream = await service.getPosts(widget.topicId, [postId]);
-
-      if (postStream.posts.isEmpty) {
-        debugPrint('[TopicDetail] Failed to fetch post $postId');
-        return;
+      window = await ref
+          .read(discourseServiceProvider)
+          .getPosts(
+            widget.topicId,
+            missing,
+            includeSuggested:
+                !nested && end == stream.length && detail.suggestedTopics.isEmpty,
+          );
+    } catch (error) {
+      if (mounted && _controller.progressLoad.value == load) {
+        _controller.cancelProgressLoad();
+        ToastService.showError(context.l10n.common_loadFailedRetry);
+        debugPrint('[TopicDetail] 加载目标帖子 $postId 失败: $error');
       }
-
-      final targetPost = postStream.posts.first;
-      final realPostNumber = targetPost.postNumber;
-      debugPrint(
-        '[TopicDetail] Got real post_number: $realPostNumber for post ID $postId',
-      );
-
-      _controller.prepareJumpToPost(realPostNumber);
-      _controller.skipNextJumpHighlight = false;
-
-      await _reloadForJump(postNumber: realPostNumber, postId: postId);
-    } catch (e) {
-      debugPrint('[TopicDetail] Error fetching post $postId: $e');
+      return false;
     }
+    if (!mounted ||
+        _isNestedView != nested ||
+        _controller.progressLoad.value != load ||
+        !_jumpHistory.isCurrent(attempt)) {
+      return false;
+    }
+    final target = window.posts.where((post) => post.id == postId).firstOrNull;
+    final latest = _positionInfo.detail;
+    if (target == null ||
+        latest == null ||
+        !latest.postStream.stream.contains(postId)) {
+      _controller.cancelProgressLoad();
+      if (attempt.returnTarget != null) {
+        return _positionAtPost(attempt.returnTarget!.postNumber, attempt);
+      }
+      ToastService.showInfo(context.l10n.error_notFoundOrDeleted);
+      return false;
+    }
+    if (BlockedUserFilter.isBlockedUsername(
+      target.username,
+      ref.read(preferencesProvider).normalizedBlockedUsernames,
+    )) {
+      _controller.cancelProgressLoad();
+      ToastService.showInfo(context.l10n.common_loadFailed);
+      return false;
+    }
+    if (nested) {
+      _controller.cancelProgressLoad();
+      return _positionInNestedTopic(target.postNumber, attempt);
+    }
+    _controller.prepareJumpToPost(target.postNumber, load: load);
+    _controller.skipNextJumpHighlight = false;
+    ref
+        .read(topicDetailProvider(_params).notifier)
+        .replacePostWindow(ids, window);
+    return _controller.positioningComplete;
   }
 
   /// 初始定位收尾（center 已锚定目标帖，首帧即 offset 0 = 目标顶对齐）
@@ -592,8 +731,9 @@ extension _ScrollActions on _TopicDetailPageState {
     int? highlightPostNumber,
     int retryCount = 0,
   }) {
+    final revision = _controller.positionRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || revision != _controller.positionRevision) return;
 
       final scrollController = _controller.scrollController;
       if (!scrollController.hasClients) {
@@ -646,12 +786,14 @@ extension _ScrollActions on _TopicDetailPageState {
       _controller.pendingHighlightPostNumber = highlightPostNumber;
     }
 
+    final wasPositioned = _controller.isPositioned;
+    _controller.markPositioned();
+
     // 定位是构造性的，没有滚动事件；落点可能正处于增量加载触发区
     // （如目标帖靠近窗口尾部），主动评估一次，否则要等用户滚动才补载
     _onScroll();
 
-    if (_controller.isPositioned) return;
-    _controller.markPositioned();
+    if (wasPositioned) return;
 
     if (_controller.pendingHighlightPostNumber != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
