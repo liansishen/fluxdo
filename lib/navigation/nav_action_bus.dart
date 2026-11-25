@@ -194,6 +194,9 @@ class NavEntryIds {
   static const String notifications = 'notifications';
   static const String messages = 'messages';
   static const String chat = 'chat';
-  static const String seeking = 'seeking';
+  static const String followingFeed = 'following_feed';
   static const String browser = 'browser';
+
+  static List<String> migrateLegacyIds(List<String> ids) =>
+      ids.map((id) => id == 'seeking' ? followingFeed : id).toSet().toList();
 }

@@ -39,6 +39,7 @@ import 'package:ai_model_manager/ai_model_manager.dart';
 
 import 'topic_detail_page/topic_detail_page.dart';
 import 'drafts_page.dart';
+import 'following_feed_page.dart';
 import 'pending_posts_page.dart';
 import 'private_messages_page.dart';
 import 'chat/chat_list_page.dart';
@@ -1027,6 +1028,15 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const ChatListPage()),
+          ),
+        ),
+        _buildOptionTile(
+          icon: Symbols.rss_feed_rounded,
+          iconColor: Colors.teal,
+          title: context.l10n.followingFeed_profileEntry,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const FollowingFeedPage()),
           ),
         ),
         _buildOptionTile(
