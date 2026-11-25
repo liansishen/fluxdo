@@ -1080,6 +1080,7 @@ class _MessageBusChannels implements PostLoginStart {
         ref.listenManual<PmIncomingState>(pmTrackingProvider, (_, _) {}),
         ref.listenManual<DateTime?>(doNotDisturbProvider, (_, _) {}),
         ref.listenManual<void>(categoryChangesProvider, (_, _) {}),
+        ref.listenManual<Map<int, UserStatus?>>(userStatusProvider, (_, _) {}),
       ]);
     });
   }

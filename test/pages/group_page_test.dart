@@ -13,6 +13,8 @@ import 'package:fluxdo/models/topic.dart';
 import 'package:fluxdo/models/user.dart';
 import 'package:fluxdo/models/user_group.dart';
 import 'package:fluxdo/pages/category_topics_page.dart';
+import 'package:fluxdo/pages/forum_preferences/forum_preferences_page.dart';
+import 'package:fluxdo/pages/forum_preferences/status_dialog.dart';
 import 'package:fluxdo/pages/group_page.dart';
 import 'package:fluxdo/pages/groups/group_content.dart';
 import 'package:fluxdo/pages/groups/group_identity.dart';
@@ -25,6 +27,7 @@ import 'package:fluxdo/services/discourse/discourse_service.dart';
 import 'package:fluxdo/services/deep_link_service.dart';
 import 'package:fluxdo/services/local_notification_service.dart'
     show navigatorKey;
+import 'package:fluxdo/services/preloaded_data_service.dart';
 import 'package:fluxdo/theme/claude_theme.dart';
 import 'package:fluxdo/theme/mojian_theme.dart';
 import 'package:fluxdo/theme/theme_resolver.dart';
@@ -307,14 +310,22 @@ class _CurrentUser extends CurrentUserNotifier {
   _CurrentUser({required this.signedIn});
   final bool signedIn;
   final refreshes = <bool>[];
+  final preservedStatuses = <bool>[];
   @override
-  Future<void> refreshSilently({bool force = false}) async {
+  Future<void> refreshSilently({
+    bool force = false,
+    bool preserveStatus = false,
+  }) async {
     refreshes.add(force);
+    preservedStatuses.add(preserveStatus);
   }
 
   @override
   Future<User?> build() async =>
       signedIn ? User(id: 99, username: 'viewer', trustLevel: 1) : null;
+  void setStatus(UserStatus? status) => state = AsyncData(
+    state.value!.copyWith(status: status, clearStatus: status == null),
+  );
   void signIn() =>
       state = AsyncData(User(id: 99, username: 'viewer', trustLevel: 1));
 }
@@ -570,14 +581,103 @@ void main() {
     });
   }
 
+  for (final (width, scale, themeId) in [
+    (390.0, 1.0, 'classic'),
+    (390.0, 1.0, 'vscode'),
+    (1000.0, 1.0, 'classic'),
+    (320.0, 2.0, 'vscode'),
+  ]) {
+    testWidgets('我的身份标签对齐 $width/$scale/$themeId', (tester) async {
+      final preloaded = PreloadedDataService();
+      preloaded.debugSeed(siteSettings: {'enable_user_status': true});
+      addTearDown(() => preloaded.debugSeed());
+      final (context, _) = await _pump(
+        tester,
+        _Service(),
+        home: const ProfilePage(),
+        width: width,
+        textScale: scale,
+        themeId: themeId,
+      );
+      final currentUser =
+          ProviderScope.containerOf(
+                context,
+              ).read(currentUserProvider.notifier)
+              as _CurrentUser;
+      for (final description in ['带娃中', '正在休息，稍后回复消息', '']) {
+        currentUser.setStatus(
+          UserStatus(description: description, emoji: 'baby'),
+        );
+        await tester.pumpAndSettle();
+        final level = find.byKey(const ValueKey('my-profile-level'));
+        final status = find.byKey(const ValueKey('my-profile-status'));
+        final name = find.text('viewer');
+        final username = find.text('@viewer');
+        expect(
+          tester.getCenter(level).dy,
+          closeTo(tester.getCenter(name).dy, 0.5),
+        );
+        expect(tester.getTopLeft(username).dx, tester.getTopLeft(name).dx);
+        expect(tester.getTopLeft(status).dx, tester.getTopLeft(name).dx);
+        expect(
+          tester.getTopLeft(status).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(username).dy),
+        );
+        expect(
+          tester.getBottomRight(status).dx,
+          lessThanOrEqualTo(
+            tester
+                .getTopLeft(find.byTooltip(context.l10n.login_qrShowCode))
+                .dx,
+          ),
+        );
+        expect(find.byTooltip('L1 基本用户'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      currentUser.setStatus(null);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('my-profile-status')));
+      await tester.pumpAndSettle();
+      expect(find.byType(StatusDialog), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final width in [390.0, 1000.0]) {
-    testWidgets('我的 $width 进入用户组目录', (tester) async {
+    testWidgets('我的 $width 原生编辑资料并刷新、进入用户组目录', (tester) async {
       final (context, observer) = await _pump(
         tester,
         _Service(),
         home: const ProfilePage(),
         width: width,
       );
+      final currentUser =
+          ProviderScope.containerOf(
+                context,
+              ).read(currentUserProvider.notifier)
+              as _CurrentUser;
+      final summary =
+          ProviderScope.containerOf(
+                context,
+              ).read(userSummaryProvider.notifier)
+              as _Summary;
+      await tester.ensureVisible(find.byTooltip('编辑资料'));
+      await tester.tap(find.byTooltip('编辑资料'));
+      final edit = (observer.latest! as MaterialPageRoute).builder(
+        context,
+      ) as ForumPreferencesPage;
+      expect(edit.username, 'viewer');
+      expect(edit.initialSection, ForumPreferenceSection.account);
+      Navigator.of(context).pop('viewer');
+      await tester.pumpAndSettle();
+      expect(currentUser.refreshes, [true]);
+      expect(currentUser.preservedStatuses, [true]);
+      expect(summary.refreshes, 1);
+      await tester.tap(find.byTooltip('编辑资料'));
+      Navigator.of(context).pop();
+      await tester.pumpAndSettle();
+      expect(currentUser.refreshes, [true]);
+      expect(summary.refreshes, 1);
       await tester.ensureVisible(find.text('用户组'));
       await tester.tap(find.text('用户组'));
       expect(

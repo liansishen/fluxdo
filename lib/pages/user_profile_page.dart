@@ -26,6 +26,7 @@ import '../utils/url_helper.dart';
 import '../services/app_error_handler.dart';
 import '../utils/share_utils.dart';
 import '../providers/preferences_provider.dart';
+import '../providers/message_bus/session_channel_providers.dart';
 import '../providers/selected_topic_provider.dart';
 import '../models/shortcut_binding.dart';
 import '../providers/shortcut_provider.dart';
@@ -1231,6 +1232,9 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final currentUser = ref.watch(currentUserProvider).value;
+    if (_user != null && _user!.id == currentUser?.id) {
+      _user = _user!.copyWith(identity: currentUser);
+    }
     // 话题卡自定义样式:改设置触发 rebuild(投票 tab 的话题卡直读全局快照)
     ref.watch(preferencesProvider.select((p) => p.topicCardStyle));
 
@@ -1511,9 +1515,15 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
                                 ),
                               ),
                             ),
-                            if (_user?.status != null) ...[
+                            if (ref.watch(
+                                  userStatusForProvider((
+                                    userId: _user?.id,
+                                    initial: _user?.status,
+                                  )),
+                                )
+                                case final userStatus?) ...[
                               const SizedBox(width: 8),
-                              _buildStatusEmoji(_user!.status!),
+                              _buildStatusEmoji(userStatus),
                             ],
                           ],
                         ),
@@ -2369,11 +2379,17 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
                           ),
                         ),
                       ),
-                      if (_user?.status != null) ...[
+                      if (ref.watch(
+                            userStatusForProvider((
+                              userId: _user?.id,
+                              initial: _user?.status,
+                            )),
+                          )
+                          case final userStatus?) ...[
                         const SizedBox(width: 8),
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
-                          child: _buildStatusEmoji(_user!.status!),
+                          child: _buildStatusEmoji(userStatus),
                         ),
                       ],
                     ],
