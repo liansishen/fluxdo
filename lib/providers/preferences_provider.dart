@@ -50,6 +50,26 @@ enum BookmarksOpenMode {
   }
 }
 
+/// 话题页回复入口打开哪种编辑器
+enum ReplyComposerMode {
+  /// 默认快捷回复；开启富文本编辑器且内容需要格式（引用、已有带格式的
+  /// 草稿）时直接打开完整编辑器
+  auto,
+
+  /// 总是快捷回复（需要时手动展开）
+  quick,
+
+  /// 总是完整编辑器
+  full;
+
+  static ReplyComposerMode fromString(String? value) {
+    return ReplyComposerMode.values.firstWhere(
+      (mode) => mode.name == value,
+      orElse: () => ReplyComposerMode.auto,
+    );
+  }
+}
+
 /// 进度悬浮条手势可绑定的动作
 enum ProgressGestureAction {
   none, // 仅用于滑动手势，表示该方向不触发任何动作
@@ -188,6 +208,9 @@ class AppPreferences {
   /// AI 助手左滑入口（PageView 模式）
   final bool aiSwipeEntry;
 
+  /// 话题底栏随滚动自动隐藏（下滑收起、上滑出现）；关闭则常驻
+  final bool topicBarAutoHide;
+
   /// 富文本编辑器(实验性,自研 WYSIWYG composer)
   final bool useRichComposer;
 
@@ -258,6 +281,9 @@ class AppPreferences {
 
   /// 书签页默认打开方式（桌面端与手机端均生效）
   final BookmarksOpenMode bookmarksOpenMode;
+
+  /// 话题页回复入口打开哪种编辑器
+  final ReplyComposerMode replyComposerMode;
 
   /// 强制关闭分片上传，改用普通上传。
   final bool forceDisableMultipartUpload;
@@ -362,6 +388,7 @@ class AppPreferences {
     required this.autoCfChallenge,
     required this.expandRelatedLinks,
     required this.aiSwipeEntry,
+    this.topicBarAutoHide = true,
     this.useRichComposer = false,
     this.composerEnterSoftBreak = true,
     this.composerLiveRender = false,
@@ -383,6 +410,7 @@ class AppPreferences {
     this.defaultNestedView = false,
     this.nestedLineStyle = NestedLineStyle.auto,
     this.bookmarksOpenMode = BookmarksOpenMode.defaultRoute,
+    this.replyComposerMode = ReplyComposerMode.auto,
     this.forceDisableMultipartUpload = false,
     required this.maxConcurrent,
     required this.maxPerWindow,
@@ -437,6 +465,7 @@ class AppPreferences {
     bool? autoCfChallenge,
     bool? expandRelatedLinks,
     bool? aiSwipeEntry,
+    bool? topicBarAutoHide,
     bool? useRichComposer,
     bool? composerEnterSoftBreak,
     bool? composerLiveRender,
@@ -458,6 +487,7 @@ class AppPreferences {
     bool? defaultNestedView,
     NestedLineStyle? nestedLineStyle,
     BookmarksOpenMode? bookmarksOpenMode,
+    ReplyComposerMode? replyComposerMode,
     bool? forceDisableMultipartUpload,
     int? maxConcurrent,
     int? maxPerWindow,
@@ -514,6 +544,7 @@ class AppPreferences {
       autoCfChallenge: autoCfChallenge ?? this.autoCfChallenge,
       expandRelatedLinks: expandRelatedLinks ?? this.expandRelatedLinks,
       aiSwipeEntry: aiSwipeEntry ?? this.aiSwipeEntry,
+      topicBarAutoHide: topicBarAutoHide ?? this.topicBarAutoHide,
       useRichComposer: useRichComposer ?? this.useRichComposer,
       composerEnterSoftBreak:
           composerEnterSoftBreak ?? this.composerEnterSoftBreak,
@@ -549,6 +580,7 @@ class AppPreferences {
       defaultNestedView: defaultNestedView ?? this.defaultNestedView,
       nestedLineStyle: nestedLineStyle ?? this.nestedLineStyle,
       bookmarksOpenMode: bookmarksOpenMode ?? this.bookmarksOpenMode,
+      replyComposerMode: replyComposerMode ?? this.replyComposerMode,
       forceDisableMultipartUpload:
           forceDisableMultipartUpload ?? this.forceDisableMultipartUpload,
       maxConcurrent: maxConcurrent ?? this.maxConcurrent,
@@ -625,6 +657,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _autoCfChallengeKey = 'pref_auto_cf_challenge';
   static const String _expandRelatedLinksKey = 'pref_expand_related_links';
   static const String _aiSwipeEntryKey = 'pref_ai_swipe_entry';
+  static const String _topicBarAutoHideKey = 'pref_topic_bar_auto_hide';
   static const String _useRichComposerKey = 'pref_use_rich_composer';
   static const String _composerEnterSoftBreakKey =
       'pref_composer_enter_soft_break';
@@ -658,6 +691,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     'pref_bottom_nav_floating_blur',
   ];
   static const String _bookmarksOpenModeKey = 'pref_bookmarks_open_mode';
+  static const String _replyComposerModeKey = 'pref_reply_composer_mode';
   static const String _maxConcurrentKey = 'pref_max_concurrent';
   static const String _maxPerWindowKey = 'pref_max_per_window';
   static const String _windowSecondsKey = 'pref_window_seconds';
@@ -730,6 +764,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           autoCfChallenge: _prefs.getBool(_autoCfChallengeKey) ?? true,
           expandRelatedLinks: _prefs.getBool(_expandRelatedLinksKey) ?? false,
           aiSwipeEntry: _prefs.getBool(_aiSwipeEntryKey) ?? false,
+          topicBarAutoHide: _prefs.getBool(_topicBarAutoHideKey) ?? true,
           useRichComposer: _prefs.getBool(_useRichComposerKey) ?? false,
           composerEnterSoftBreak:
               _prefs.getBool(_composerEnterSoftBreakKey) ?? true,
@@ -764,6 +799,9 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           defaultNestedView: _prefs.getBool(_defaultNestedViewKey) ?? false,
           bookmarksOpenMode: BookmarksOpenMode.fromString(
             _prefs.getString(_bookmarksOpenModeKey),
+          ),
+          replyComposerMode: ReplyComposerMode.fromString(
+            _prefs.getString(_replyComposerModeKey),
           ),
           forceDisableMultipartUpload: UploadSettings.forceDisabled(_prefs),
           maxConcurrent: _prefs.getInt(_maxConcurrentKey) ?? 3,
@@ -1034,6 +1072,11 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     await _prefs.setBool(_aiSwipeEntryKey, enabled);
   }
 
+  Future<void> setTopicBarAutoHide(bool enabled) async {
+    state = state.copyWith(topicBarAutoHide: enabled);
+    await _prefs.setBool(_topicBarAutoHideKey, enabled);
+  }
+
   Future<void> setUseRichComposer(bool enabled) async {
     state = state.copyWith(useRichComposer: enabled);
     await _prefs.setBool(_useRichComposerKey, enabled);
@@ -1177,6 +1220,11 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   Future<void> setBookmarksOpenMode(BookmarksOpenMode mode) async {
     state = state.copyWith(bookmarksOpenMode: mode);
     await _prefs.setString(_bookmarksOpenModeKey, mode.name);
+  }
+
+  Future<void> setReplyComposerMode(ReplyComposerMode mode) async {
+    state = state.copyWith(replyComposerMode: mode);
+    await _prefs.setString(_replyComposerModeKey, mode.name);
   }
 
   Future<void> setForceDisableMultipartUpload(bool value) async {

@@ -11,6 +11,7 @@ import '../../pages/topic_detail_page/widgets/progress_gesture_action_meta.dart'
 import '../../pages/topic_detail_page/widgets/progress_gesture_menu_settings_page.dart';
 import '../../providers/preferences_provider.dart';
 import '../../services/preloaded_data_service.dart';
+import '../../utils/dialog_utils.dart';
 import '../settings_model.dart';
 
 /// 阅读设置数据声明
@@ -181,6 +182,35 @@ List<SettingsGroup> buildReadingGroups(BuildContext context) {
             ),
           ),
         ),
+        SwitchModel(
+          id: 'topicBarAutoHide',
+          title: l10n.reading_topicBarAutoHide,
+          subtitle: l10n.reading_topicBarAutoHideDesc,
+          icon: Symbols.unfold_less_rounded,
+          getValue: (ref) => ref.watch(preferencesProvider).topicBarAutoHide,
+          onChanged: (ref, v) =>
+              ref.read(preferencesProvider.notifier).setTopicBarAutoHide(v),
+        ),
+        CustomModel(
+          id: 'replyComposerMode',
+          title: l10n.reading_replyComposerMode,
+          builder: (context, ref) {
+            final current = ref.watch(
+              preferencesProvider.select((p) => p.replyComposerMode),
+            );
+            final l = context.l10n;
+            return ListTile(
+              leading: Icon(
+                Symbols.edit_note_rounded,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: Text(l.reading_replyComposerMode),
+              subtitle: Text(_replyComposerModeLabel(l, current)),
+              trailing: const Icon(Symbols.chevron_right_rounded),
+              onTap: () => _showReplyComposerModePicker(context, ref, current),
+            );
+          },
+        ),
         PlatformConditionalModel(
           inner: SwitchModel(
             id: 'aiSwipeEntry',
@@ -196,6 +226,53 @@ List<SettingsGroup> buildReadingGroups(BuildContext context) {
       ],
     ),
   ];
+}
+
+String _replyComposerModeLabel(AppLocalizations l, ReplyComposerMode mode) {
+  return switch (mode) {
+    ReplyComposerMode.auto => l.reading_replyComposerModeAuto,
+    ReplyComposerMode.quick => l.reading_replyComposerModeQuick,
+    ReplyComposerMode.full => l.reading_replyComposerModeFull,
+  };
+}
+
+void _showReplyComposerModePicker(
+  BuildContext context,
+  WidgetRef ref,
+  ReplyComposerMode current,
+) {
+  final l10n = context.l10n;
+  showAppDialog<ReplyComposerMode>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: Text(l10n.reading_replyComposerMode),
+      children: [
+        for (final mode in ReplyComposerMode.values)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, mode),
+            child: Row(
+              children: [
+                Icon(
+                  mode == current
+                      ? Symbols.radio_button_checked_rounded
+                      : Symbols.radio_button_unchecked_rounded,
+                  color: mode == current
+                      ? Theme.of(context).colorScheme.primary
+                      : null,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text(_replyComposerModeLabel(l10n, mode))),
+              ],
+            ),
+          ),
+      ],
+    ),
+  ).then((selected) {
+    if (selected != null) {
+      ref.read(preferencesProvider.notifier).setReplyComposerMode(selected);
+    }
+  });
 }
 
 /// 进度条手势子页（阅读设置里只留一个入口）

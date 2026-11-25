@@ -586,5 +586,50 @@
   "reader_paperWarm": "暖纸",
   "reader_paperGreen": "护眼绿",
   "reader_paperDarkHint": "深色模式下固定跟随当前深色主题",
-  "reader_resetTypesetting": "恢复默认"
+  "reader_resetTypesetting": "恢复默认",
+  "topicDetail_barGestureHint": "横拖选楼，长帖上移微调，长按开菜单",
+  "topicDetail_clearReturnHistory": "清除返回记录",
+  "topicDetail_quickReplyCollapse": "收起",
+  "topicDetail_quickReplyEmoji": "表情",
+  "topicDetail_quickReplyExpand": "展开编辑器",
+  "topicDetail_quickReplyFormattingHint": "包含格式内容，展开编辑器显示效果更好",
+  "topicDetail_quickReplyKeyboard": "键盘",
+  "topicDetail_quickReplyReplyingTo": "回复 #{postNumber} · {username}",
+  "@topicDetail_quickReplyReplyingTo": {
+    "placeholders": {
+      "postNumber": {
+        "type": "int"
+      },
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_quickReplySwitchTitle": "切换回复对象",
+  "topicDetail_quickReplySwitchBody": "当前回复还有未发送的内容，要怎么处理？",
+  "topicDetail_quickReplyKeepContent": "保留内容，改回复这一楼",
+  "topicDetail_quickReplySaveAndNew": "存为草稿，另写新回复",
+  "topicDetail_replyEntryClosed": "话题已关闭",
+  "topicDetail_replyEntryHint": "写下你的回复…",
+  "topicDetail_replyEntryLogin": "登录后参与讨论",
+  "topicDetail_replyEntryNoPermission": "暂无回复权限",
+  "topicDetail_replyEntryPrivateHint": "回复私信…",
+  "topicDetail_returnToPost": "回到 #{number}",
+  "@topicDetail_returnToPost": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_returnPostUnavailable": "原楼层已不可用，已定位到附近楼层",
+  "topic_scrubLiftHint": "按住上移可微调",
+  "topic_scrubNearby": "附近",
+  "topic_scrubSingle": "逐楼",
+  "topic_scrubStepHint": "左右挪动，一格一楼",
+  "topic_scrubWhole": "全帖",
+  "topic_timelineFineHint": "拖动时手指离轨道越远，定位越精细",
+  "topic_timelineLastRead": "上次读到",
+  "topic_timelineLatest": "最新",
+  "topic_timelineTop": "顶部"
 }

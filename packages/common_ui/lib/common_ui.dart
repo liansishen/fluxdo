@@ -11,6 +11,7 @@ library;
 
 export 'src/app_content_state.dart';
 export 'src/app_sheet_scaffold.dart';
+export 'src/axis_stretch.dart';
 export 'src/dismissible_popup_menu.dart';
 export 'src/desktop_scroll_interaction.dart';
 export 'src/glass_settings.dart';
