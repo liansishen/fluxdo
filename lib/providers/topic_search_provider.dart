@@ -84,6 +84,7 @@ class TopicSearchNotifier extends StateNotifier<TopicSearchState> {
 
   /// 退出搜索模式，清除搜索状态
   void exitSearchMode() {
+    if (!mounted) return;
     state = TopicSearchState(topicId: state.topicId);
   }
 

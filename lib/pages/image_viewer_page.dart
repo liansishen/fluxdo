@@ -676,18 +676,12 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     );
   }
 
-  /// 缩略图占位 provider:按帖内登记的解码参数原样重建
+  /// 缩略图占位 provider:优先复用帖内已登记的同参 provider
   ImageProvider _thumbnailProvider(String url) {
     if (url.contains('/user_avatar/')) {
       return discourseImageProvider(url, bucket: BlobImageCache.avatarBucket);
     }
-    final spec = ImageDecodeSpecMemo.peek(url);
-    if (spec == null) return discourseImageProvider(url);
-    return resizeDiscourseImageProvider(
-      discourseImageProvider(url),
-      width: spec.$1,
-      height: spec.$2,
-    );
+    return ImageDecodeSpecMemo.peek(url) ?? discourseImageProvider(url);
   }
 
   /// 为主图解析首帧零闪烁占位 provider：优先用显式传入的缩略图 URL，
@@ -2090,6 +2084,14 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
 
     final images = widget.galleryImages ?? [widget.imageUrl!];
     final bool isGallery = images.length > 1;
+    final heroTag = isGallery
+        ? _getHeroTagForIndex(currentIndex)
+        : widget.heroTag;
+
+    // 混合画廊翻到无 Hero 的页时也保留同一个 Overlay 和翻页控制器。
+    final hasHero =
+        widget.heroTag != null ||
+        (isGallery && (widget.heroTags?.isNotEmpty ?? false));
     return _wrapDesktopShortcuts(
       context,
       _wrapStatusBarStyle(
@@ -2106,6 +2108,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
           slidePageBackgroundHandler: _slideBackground,
           onSlidingPage: _onSlidingPage,
           child: _viewerScaffold(
+            hasHero: hasHero,
             body: Stack(
               children: [
                 if (!isGallery)
@@ -2289,7 +2292,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
 
                 if (hasExplicitOverlay || hasPassiveOverlay)
                   _buildActiveLiveOverlay(passive: hasPassiveOverlay),
-                _buildControls(),
+                if (heroTag == null) _buildControls(),
               ],
             ),
           ),
@@ -2562,7 +2565,6 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
           controller: _ensureGalleryPageController,
           onPageChanged: (index) {
             _gestureControllers[currentIndex]?.reset();
-            _pageDirection = index >= currentIndex ? 1 : -1;
             _passiveOcrTimer?.cancel();
             setState(() {
               currentIndex = index;
@@ -3417,7 +3419,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                 final enabled = ref.watch(
                   preferencesProvider.select((p) => p.imageDirectTextSelect),
                 );
-                return M3eSwitchListTile(
+                return SwitchListTile(
                   secondary: const Icon(Symbols.text_fields_rounded),
                   title: Text(S.current.imageViewer_directTextSelect),
                   subtitle: Text(

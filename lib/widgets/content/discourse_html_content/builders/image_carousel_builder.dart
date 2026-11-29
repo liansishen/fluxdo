@@ -366,8 +366,6 @@ class _CarouselSlideState extends State<_CarouselSlide>
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheWidth = (MediaQuery.sizeOf(context).width * dpr).round();
     final cacheHeight = (widget.carouselHeight * dpr).round();
-    // 登记解码参数:查看器缩略图占位同参重建 → 同 key 命中缓存
-    ImageDecodeSpecMemo.remember(url, cacheWidth, cacheHeight);
 
     final aspect = _imageAspect;
 
@@ -409,10 +407,13 @@ class _CarouselSlideState extends State<_CarouselSlide>
   }) {
     return AnimationVisibility(
       child: Image(
-        image: resizeDiscourseImageProvider(
-          discourseImageProvider(url),
-          width: cacheWidth,
-          height: cacheHeight,
+        image: ImageDecodeSpecMemo.remember(
+          url,
+          resizeDiscourseImageProvider(
+            discourseImageProvider(url),
+            width: cacheWidth,
+            height: cacheHeight,
+          ),
         ),
         // 盒子已由 AspectRatio 收成图片比例,此时 contain 与 fill 等效。
         // 但**必须用 contain**:AspectRatio 用的是 <img> 声明的宽高,而

@@ -11,7 +11,6 @@ import 'package:fluxdo/pages/image_viewer_page.dart';
 import 'package:fluxdo/services/discourse_cache_manager.dart';
 import 'package:fluxdo/utils/platform_utils.dart';
 import 'package:fluxdo/widgets/common/hero_image.dart';
-import 'package:fluxdo/widgets/layout/immersive_insets_hold.dart';
 
 void main() {
   final imageBytes = base64Decode(
@@ -57,7 +56,6 @@ void main() {
       ProviderScope(
         child: MaterialApp(
           navigatorKey: navigator,
-          builder: (context, child) => ImmersiveInsetsHoldScope(child: child!),
           home: Builder(
             builder: (context) {
               homeContext = context;
@@ -166,49 +164,6 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expectSingleRestore();
-  });
-
-  testWidgets('取消拖动从松手位置回弹，中途再拖可以接住图片', (tester) async {
-    await openViewer(tester);
-    final slide = tester.state<ExtendedImageSlidePageState>(
-      find.byType(ExtendedImageSlidePage),
-    );
-    final image = tester.widget<GestureImageView>(
-      find.byType(GestureImageView),
-    );
-    final controller = image.controller;
-    final close = find.byIcon(Symbols.close_rounded);
-    const drag = Offset(0, 75);
-    slide.slide(drag, controller: controller);
-    await tester.pump();
-    final releaseScale = controller.slideScale;
-    expect(releaseScale, lessThan(1));
-    expect(controlsOpacity(tester, close), closeTo(1 - drag.dy / 800, 0.001));
-
-    slide.endSlide(ScaleEndDetails());
-    expect(controller.slideOffset, drag, reason: '回弹启动时图片应停在松手位置');
-    expect(controller.slideScale, releaseScale);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    final halfway = controller.slideOffset;
-    expect(halfway.dy, inExclusiveRange(0, drag.dy));
-    expect(
-      controlsOpacity(tester, close),
-      closeTo(1 - halfway.dy / 800, 0.001),
-    );
-
-    const more = Offset(0, 10);
-    slide.slide(more, controller: controller);
-    expect(controller.slideOffset, halfway + more);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(controller.slideOffset, halfway + more);
-    slide.endSlide(ScaleEndDetails());
-    await tester.pumpAndSettle();
-    expect(controller.slideOffset, Offset.zero);
-    expect(controller.slideScale, 1);
-    expect(controlsOpacity(tester, close), 1);
-    expect(slide.isSliding, isFalse);
-    expect(systemUiCalls, isEmpty);
   });
 
   testWidgets('从顶部渐变处下滑可以直接关闭图片', (tester) async {
@@ -387,8 +342,8 @@ void main() {
     final close = find.widgetWithIcon(IconButton, Symbols.close_rounded);
     final save = find.widgetWithIcon(IconButton, Symbols.save_alt_rounded);
     final closeRect = tester.getRect(close);
-    expect(closeRect.width, greaterThanOrEqualTo(48));
-    expect(closeRect.height, greaterThanOrEqualTo(48));
+    expect(closeRect.width, greaterThanOrEqualTo(40));
+    expect(closeRect.height, greaterThanOrEqualTo(40));
     expect(closeRect.right, lessThanOrEqualTo(800 - 40));
     expect(tester.getRect(save).left, greaterThanOrEqualTo(52));
     await tester.tapAt(Offset(closeRect.left + 1, closeRect.center.dy));

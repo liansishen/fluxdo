@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:common_ui/common_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -50,7 +50,7 @@ class _Observer extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is InteractionPageRoute) {
+    if (previousRoute != null && route is MaterialPageRoute) {
       final page = route.builder(navigator!.context);
       opened.add(page);
       // 只验证解析后的落点，不在本测试启动目标页的网络与平台服务。
@@ -267,7 +267,7 @@ void main() {
     observer.opened.clear();
     final navigator = Navigator.of(sourceContext);
     navigator.push(
-      InteractionPageRouteBuilder(
+      PageRouteBuilder(
         pageBuilder: (_, _, _) => const Scaffold(body: Text('新页面')),
       ),
     );
