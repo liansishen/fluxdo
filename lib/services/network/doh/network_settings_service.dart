@@ -353,6 +353,31 @@ class NetworkSettingsService {
   /// Gateway 模式：DOH 开启 + 代理运行中（加速网关）。网关是唯一的引擎，没有单独的开关
   bool get isGatewayMode => current.dohEnabled && _rustProxyService.isRunning;
 
+  /// 判断关闭连接加速（无 DoH / 无优选）时是否仍需启动仅本地同源/指纹网关。
+  @visibleForTesting
+  static bool shouldUseLocalOnlyGateway({
+    required bool isAndroid,
+    required bool isWindows,
+    required bool isLinux,
+    required bool dohEnabled,
+    required bool hasApplicationProxy,
+    required bool browserTls,
+    bool isPacOnlySystemProxy = false,
+  }) {
+    if (dohEnabled || hasApplicationProxy) return false;
+    if (isAndroid) return browserTls;
+    // PAC-only 系统代理无法在网关侧求值，不劫持交由原生直连跟随系统。
+    if (isWindows) return !isPacOnlySystemProxy;
+    if (isLinux) return true;
+    return false;
+  }
+
+  bool get _isPacOnlySystemProxy {
+    if (!Platform.isWindows) return false;
+    final proxyService = SystemProxyService.instance;
+    return proxyService.isEnabled && proxyService.registryConfig.proxyUrl == null;
+  }
+
   /// 加速关着（含 VPN 自动让路）、也没有上游代理时，安卓仍为浏览器指纹起本地网关：
   /// 系统 DNS（开着 VPN 就是 VPN 的）、不做 ECH 和优选。内置网页也经它中转（MITM），
   /// 和原生请求按同一份采自 WebView 的指纹出去，采样（握手、h2 前言、头顺序、Client
@@ -367,12 +392,28 @@ class NetworkSettingsService {
       !_proxyService.current.isValid &&
       current.browserTls;
 
-  /// App 的请求是否改写成明文发给本地网关（加速网关，或只为浏览器指纹起的网关）
-  bool get routesAppThroughGateway =>
-      isGatewayMode ||
-      (fingerprintOnlyGateway && _rustProxyService.isRunning);
+  /// 桌面端（Windows / Linux）加速关着且无应用代理时，仍保留无 DoH / 无优选的本地同源网关：
+  /// 走系统 DNS 与固定系统代理，让 Dio 与内置网页统一经同一 Rust HTTP/2 出口转发，
+  /// 避免退回 dart:io HttpClient HTTP/1.1 导致 cf_clearance 验证循环。
+  bool get sameOriginOnlyGateway => shouldUseLocalOnlyGateway(
+    isAndroid: false,
+    isWindows: Platform.isWindows,
+    isLinux: Platform.isLinux,
+    dohEnabled: current.dohEnabled,
+    hasApplicationProxy: _proxyService.current.isValid,
+    browserTls: current.browserTls,
+    isPacOnlySystemProxy: _isPacOnlySystemProxy,
+  );
 
-  /// 内置网页经本地网关中转（MITM）：两种网关都中转，WebView 的证书放行以此为准，
+  /// 任一仅本地同源/指纹网关情形（不开 DoH 与节点优选）。
+  bool get localOnlyGateway =>
+      fingerprintOnlyGateway || sameOriginOnlyGateway;
+
+  /// App 的请求是否改写成明文发给本地网关（加速网关，或只为指纹/同源起的本地网关）
+  bool get routesAppThroughGateway =>
+      isGatewayMode || (localOnlyGateway && _rustProxyService.isRunning);
+
+  /// 内置网页经本地网关中转（MITM）：两类本地网关都中转，WebView 的证书放行以此为准，
   /// WebView 主动采样也只在这时能跑
   bool get relaysWebViewThroughGateway => routesAppThroughGateway;
 
@@ -475,10 +516,10 @@ class NetworkSettingsService {
   bool get shouldRunLocalProxy =>
       current.dohEnabled || _proxyService.current.isValid;
 
-  /// 本地网关要不要跑：加速或上游代理之外，还有只为浏览器指纹起的情形（见 [fingerprintOnlyGateway]）。
+  /// 本地网关要不要跑：加速或上游代理之外，还有仅本地指纹/同源网关情形（见 [localOnlyGateway]）。
   /// 跑着的时候内置网页都经它
   bool get _shouldRunProxyProcess =>
-      shouldRunLocalProxy || fingerprintOnlyGateway;
+      shouldRunLocalProxy || localOnlyGateway;
 
   List<DohServer> get servers => [
     ..._builtInServers,
@@ -943,7 +984,7 @@ class NetworkSettingsService {
         webViewAdapterEnabled: webViewAdapterEnabled,
       );
       final useGateway =
-          fingerprintOnlyGateway ||
+          localOnlyGateway ||
           WebViewMitmPolicy.useGatewayMode(
             isWindows: Platform.isWindows,
             dohEnabled: current.dohEnabled,
@@ -1452,9 +1493,10 @@ class NetworkSettingsService {
 
   void _handleSystemProxyChanged() {
     if (_prefs == null || !(Platform.isWindows || Platform.isAndroid)) return;
-    // 应用内代理拥有更高优先级；只有走系统代理回退时才需要重启网关。
-    // 安卓让路时网关只为指纹在跑（[fingerprintOnlyGateway]），上游同样要换
-    if (_proxyService.current.isValid || !_shouldRunProxyProcess) return;
+    // 应用内代理拥有更高优先级；只有走系统代理回退或随 PAC-only 切换同源网关时才需要重启/停用网关。
+    // 无 DoH 的仅指纹/同源网关（[localOnlyGateway]）上游同样要跟着系统代理变。
+    if (_proxyService.current.isValid) return;
+    if (!_shouldRunProxyProcess && !_rustProxyService.isRunning) return;
     _scheduleApplyProxyState();
   }
 
