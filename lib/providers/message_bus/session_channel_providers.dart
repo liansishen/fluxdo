@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/user.dart';
 import '../../services/message_bus_service.dart';
 import '../../utils/time_utils.dart';
 import '../category_provider.dart';
@@ -196,3 +197,123 @@ class CategoryChangesNotifier extends Notifier<void> {
 final categoryChangesProvider = NotifierProvider<CategoryChangesNotifier, void>(
   CategoryChangesNotifier.new,
 );
+
+/// 用户自定义状态（`/user-status`），同时更新当前会话和可见用户。
+///
+/// 这是一个**全站广播**频道（不带 user_id），payload 形如
+/// `{<userId>: {description, emoji, ends_at} | null}`，null 表示该用户清除了状态。
+///
+/// 缓存成 userId → 状态的表，帖子头像旁的状态表情可据此实时刷新。
+class UserStatusNotifier extends Notifier<Map<int, UserStatus?>> {
+  MessageBusCallback? _callback;
+
+  static const String _channel = '/user-status';
+
+  /// 防止长会话下无限增长（全站广播，作者基数可能很大）
+  static const int _maxTracked = 500;
+
+  @override
+  Map<int, UserStatus?> build() {
+    ref.watch(messageBusInitProvider);
+    final messageBus = ref.watch(messageBusServiceProvider);
+    final currentUserId = ref.watch(
+      currentUserProvider.select((value) => value.value?.id),
+    );
+
+    if (_callback != null) {
+      messageBus.unsubscribe(_channel, _callback);
+      _callback = null;
+    }
+
+    // 服务端限 trust_level_0 以上可见，匿名订也收不到
+    if (currentUserId == null) return const {};
+
+    void onUserStatus(MessageBusMessage message) {
+      final data = message.data;
+      if (data is! Map<String, dynamic>) return;
+
+      final next = Map<int, UserStatus?>.from(state);
+      for (final entry in data.entries) {
+        final userId = int.tryParse(entry.key);
+        if (userId == null) continue;
+        final value = entry.value;
+        if (value != null && value is! Map<String, dynamic>) continue;
+        // null 是合法语义：用户清除了状态。
+        final status = value == null
+            ? null
+            : UserStatus.fromJson({
+                ...value as Map<String, dynamic>,
+                'message_bus_last_id': message.messageId,
+              });
+        next[userId] = status;
+        final current = ref.read(currentUserProvider).value;
+        if (current?.id == userId) {
+          unawaited(
+            ref
+                .read(currentUserProvider.notifier)
+                .updateIdentity(
+                  current!.username,
+                  status: status,
+                  clearStatus: status == null,
+                ),
+          );
+        }
+      }
+
+      state = next.length > _maxTracked
+          ? Map.fromEntries(next.entries.skip(next.length - _maxTracked))
+          : next;
+    }
+
+    _callback = onUserStatus;
+    messageBus.subscribe(
+      _channel,
+      onUserStatus,
+      lastMessageId:
+          ref.read(currentUserProvider).value?.status?.messageBusLastId ?? -1,
+    );
+
+    ref.onDispose(() {
+      if (_callback != null) {
+        messageBus.unsubscribe(_channel, _callback);
+      }
+    });
+
+    return const {};
+  }
+}
+
+final userStatusProvider =
+    NotifierProvider<UserStatusNotifier, Map<int, UserStatus?>>(
+      UserStatusNotifier.new,
+    );
+
+/// 对齐网页 UserStatusTracker：显式清除覆盖旧快照，到期后只清除本地显示。
+final userStatusForProvider = Provider.autoDispose
+    .family<UserStatus?, ({int? userId, UserStatus? initial})>((ref, user) {
+      final current = ref.watch(
+        currentUserProvider.select((value) {
+          final current = value.value;
+          return current?.id == user.userId ? current : null;
+        }),
+      );
+      final update = ref.watch(
+        userStatusProvider.select(
+          (statuses) =>
+              (statuses.containsKey(user.userId), statuses[user.userId]),
+        ),
+      );
+      final status = current != null
+          ? current.status
+          : update.$1
+          ? update.$2
+          : user.initial;
+      final endsAt = status?.endsAt;
+      if (endsAt != null) {
+        final remaining = endsAt.difference(DateTime.now());
+        if (remaining <= Duration.zero) return null;
+        final timer = Timer(remaining, ref.invalidateSelf);
+        ref.onDispose(timer.cancel);
+      }
+      return status;
+    });

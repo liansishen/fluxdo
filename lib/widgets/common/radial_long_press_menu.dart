@@ -806,3 +806,105 @@ class _RadialLongPressMenuState extends State<RadialLongPressMenu> {
     );
   }
 }
+
+/// 菜单项占位半径（选中胶囊 54 / 2，再留 2 的余量），加边距用于越界判断
+const double _kRadialItemHalf = 29.0;
+const double _kRadialEdgeMargin = 8.0;
+
+/// 相邻项圆心间的最小弧长（48 项径 + 8 间隙）
+const double _kRadialMinArcPerItem = 56.0;
+
+/// 扇形单侧最大偏角（弧度，~115°）：允许窗口越过水平线一点，
+/// 让贴边时的扇子有足够展开空间，但不至于绕到锚点背面
+const double _kRadialMaxTilt = 2.0;
+
+/// 半径补偿上限：角落里项多时靠加大半径排开，但不至于离手指太远
+const double _kRadialMaxRadius = 260.0;
+
+/// 圆心钉在锚点上时求扇形窗口（极轴偏角 φ，0 = 展开方向正前方，左负右正），
+/// 保证所有项完整落在屏幕安全区内：
+/// 1) 由屏幕左右边界反解 φ 允许区间 [lo, hi]（项水平偏移 = R·sin φ），
+///    再由背侧屏幕边界（向上展开时为底边）收紧越过水平线的倾角
+/// 2) 优先只用水平线以内的部分 [loPref, hiPref]（屏幕中部即完整半圆）
+/// 3) 不够排下所有项时向水平线外延伸到刚好够（旋转+收窄，不挪圆心）
+/// 4) 仍不够才加大半径重算（半径越大约束越松、所需角度越小），半径
+///    上限取展开方向上到屏幕边缘的余量
+({double radius, double sweepStart, double sweepEnd}) solveRadialFanWindow({
+  required int itemCount,
+  required double anchorX,
+  required double screenWidth,
+  double? anchorY,
+  double? screenHeight,
+  EdgeInsets safePadding = EdgeInsets.zero,
+  RadialMenuDirection direction = RadialMenuDirection.up,
+}) {
+  final cx = anchorX;
+  final xMin = safePadding.left + _kRadialEdgeMargin + _kRadialItemHalf;
+  final xMax =
+      screenWidth - safePadding.right - _kRadialEdgeMargin - _kRadialItemHalf;
+  final up = direction == RadialMenuDirection.up;
+
+  // 展开方向（正前方）到屏幕边缘的余量 → 半径上限；
+  // 背侧余量 → 越过水平线的倾角上限
+  double frontRoom = double.infinity;
+  double backRoom = double.infinity;
+  if (anchorY != null && screenHeight != null) {
+    final yMin = safePadding.top + _kRadialEdgeMargin + _kRadialItemHalf;
+    final yMax =
+        screenHeight -
+        safePadding.bottom -
+        _kRadialEdgeMargin -
+        _kRadialItemHalf;
+    frontRoom = up ? anchorY - yMin : yMax - anchorY;
+    backRoom = up ? yMax - anchorY : anchorY - yMin;
+  }
+  final radiusCap = math.max(
+    RadialMenuSession.radiusForCount(itemCount),
+    math.min(_kRadialMaxRadius, frontRoom),
+  );
+
+  double radius = RadialMenuSession.radiusForCount(itemCount);
+  double sweepStart = -math.pi / 2;
+  double sweepEnd = math.pi / 2;
+  for (var i = 0; i < 6; i++) {
+    // 背侧：项的纵向偏移 = -R·cos φ（越过水平线后为正），不得超出 backRoom
+    final backCos = -backRoom / radius;
+    final tilt = backCos <= -1
+        ? _kRadialMaxTilt
+        : math.min(_kRadialMaxTilt, math.acos(backCos.clamp(-1.0, 1.0)));
+    final sMin = (xMin - cx) / radius;
+    final sMax = (xMax - cx) / radius;
+    final lo = math.max(
+      -tilt,
+      sMin <= -1 ? -_kRadialMaxTilt : math.asin(sMin.clamp(-1.0, 1.0)),
+    );
+    final hi = math.min(
+      tilt,
+      sMax >= 1 ? _kRadialMaxTilt : math.asin(sMax.clamp(-1.0, 1.0)),
+    );
+    final loPref = math.max(lo, -math.pi / 2);
+    final hiPref = math.min(hi, math.pi / 2);
+    final needed = itemCount > 1
+        ? _kRadialMinArcPerItem * (itemCount - 1) / radius
+        : 0.0;
+    if (hiPref - loPref >= needed) {
+      sweepStart = loPref;
+      sweepEnd = hiPref;
+      break;
+    }
+    if (hi - lo >= needed) {
+      sweepStart = (-needed / 2).clamp(lo, hi - needed);
+      sweepEnd = sweepStart + needed;
+      break;
+    }
+    // 整个允许区间都排不下：加大半径（或已到上限时用满区间兜底）
+    sweepStart = lo;
+    sweepEnd = hi;
+    if (radius >= radiusCap) break;
+    radius = math.min(
+      _kRadialMinArcPerItem * (itemCount - 1) / math.max(hi - lo, 0.3),
+      radiusCap,
+    );
+  }
+  return (radius: radius, sweepStart: sweepStart, sweepEnd: sweepEnd);
+}

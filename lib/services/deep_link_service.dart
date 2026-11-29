@@ -12,6 +12,9 @@ import '../pages/mini_app/mini_app_directory_page.dart';
 import '../pages/mini_app/mini_app_page.dart';
 import '../pages/topic_detail_page/topic_detail_page.dart';
 import '../pages/user_profile_page.dart';
+import '../pages/group_page.dart';
+import '../pages/groups_page.dart';
+import '../utils/category_navigation.dart';
 import '../pages/webview_login_page.dart';
 import '../pages/webview_page.dart';
 import '../constants.dart';
@@ -175,6 +178,43 @@ class DeepLinkService {
     // 子域服务不是论坛，不能把其路径里的 ID 当作当前站话题。
     if (uri.host.toLowerCase() != SiteContext.current.host) {
       WebViewPage.open(context, url);
+      return;
+    }
+
+    final directoryInfo = DiscourseUrlParser.parseGroupDirectory(url);
+    if (directoryInfo != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => GroupsPage(
+            initialFilter: directoryInfo.filter,
+            initialType: directoryInfo.type,
+            initialOrder: directoryInfo.order,
+            initialAscending: directoryInfo.ascending,
+            username: directoryInfo.username,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final groupInfo = DiscourseUrlParser.parseGroup(url);
+    if (groupInfo != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => GroupPage(
+            name: groupInfo.name,
+            initialSection: groupInfo.section,
+            initialActivityFilter: groupInfo.activityFilter,
+            initialCategoryId: groupInfo.categoryId,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final categoryInfo = DiscourseUrlParser.parseCategory(url);
+    if (categoryInfo != null) {
+      unawaited(openCategoryPage(context, categoryInfo.categoryId));
       return;
     }
 

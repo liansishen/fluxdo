@@ -1,8 +1,20 @@
 {
   "topics_viewNewOnlyTopics": "查看 {count} 个新话题",
-  "@topics_viewNewOnlyTopics": {"placeholders": {"count": {"type": "int"}}},
+  "@topics_viewNewOnlyTopics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "topics_viewUnreadTopics": "查看 {count} 个未读话题",
-  "@topics_viewUnreadTopics": {"placeholders": {"count": {"type": "int"}}},
+  "@topics_viewUnreadTopics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "@@locale": "zh",
   "topicDetail_addToReadLater": "加入浮窗",
   "topicDetail_addToReadLaterSuccess": "已加入浮窗",
@@ -164,9 +176,21 @@
   "topic_generatingSummary": "正在生成摘要...",
   "topic_jump": "跳转",
   "topic_jumpRange": "楼层范围：1–{max}（可输入 :楼层）",
-  "@topic_jumpRange": {"placeholders": {"max": {"type": "int"}}},
+  "@topic_jumpRange": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
   "topic_jumpTarget": "跳转到第 {number} 层",
-  "@topic_jumpTarget": {"placeholders": {"number": {"type": "int"}}},
+  "@topic_jumpTarget": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "topic_jumpInvalid": "请输入有效的正整数楼层",
   "topic_jumpKeyboardHint": "Enter 跳转 · Esc 关闭",
   "topic_lastReply": "最后回复 ",
@@ -311,5 +335,301 @@
   "topic_vscodeTopicInfo": "话题信息",
   "topic_vscodeLocating": "正在定位",
   "topic_vscodeReadingProgress": "阅读 #{number} · {current} / {total}",
-  "@topic_vscodeReadingProgress": {"placeholders": {"number": {"type": "int"}, "current": {"type": "int"}, "total": {"type": "int"}}}
+  "@topic_vscodeReadingProgress": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_slowModeNotice": "请在此话题的两次发帖之间等待 {duration}",
+  "@topicDetail_slowModeNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_autoDeleteRepliesNotice": "此话题的回复会在 {duration}后自动删除。",
+  "@topicDetail_autoDeleteRepliesNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_noticeDays": "{count} 天",
+  "@topicDetail_noticeDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_noticeHours": "{count} 小时",
+  "@topicDetail_noticeHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_noticeMinutes": "{count} 分钟",
+  "@topicDetail_noticeMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_noticeSeconds": "{count} 秒",
+  "@topicDetail_noticeSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_autoCloseNotice": "此话题将在 {duration}后自动关闭。",
+  "@topicDetail_autoCloseNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_autoOpenNotice": "此话题将在 {duration}后自动开启。",
+  "@topicDetail_autoOpenNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_autoDeleteNotice": "此话题将在 {duration}后自动删除。",
+  "@topicDetail_autoDeleteNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_autoBumpNotice": "此话题将在 {duration}后自动顶帖。",
+  "@topicDetail_autoBumpNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_autoPublishNotice": "此话题将在 {duration}后发布到指定分类。",
+  "@topicDetail_autoPublishNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_autoPublishToCategoryNotice": "此话题将在 {duration}后发布到「{category}」分类。",
+  "@topicDetail_autoPublishToCategoryNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_closeAfterLastPostNotice": "此话题将在最后一次回复的 {duration}后自动关闭。",
+  "@topicDetail_closeAfterLastPostNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_deleteAfterLastPostNotice": "此话题将在最后一次回复的 {duration}后自动删除。",
+  "@topicDetail_deleteAfterLastPostNotice": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_lessThanMinute": "不到 1 分钟",
+  "topicDetail_queuedPostsNotice": "此话题有 {count} 条回复等待审核。",
+  "@topicDetail_queuedPostsNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_archivedNotice": "此话题已归档，内容已冻结，无法更改。",
+  "topicDetail_unlistedNotice": "此话题未公开，不会出现在话题列表中，可通过直接链接访问。",
+  "topicDetail_officialWarningNotice": "这是一条官方警告私信。",
+  "topicDetail_visibilityFlagged": "因达到举报阈值而自动取消公开。",
+  "topicDetail_visibilityAuthor": "最近一次公开状态变更由作者恢复帖子触发。",
+  "topicDetail_visibilityEmbedded": "最近一次公开状态变更由嵌入式话题触发。",
+  "topicDetail_visibilityStaff": "由管理员或版主手动取消公开。",
+  "topicDetail_visibilityRelisted": "最近一次公开状态变更由管理员或版主触发。",
+  "topicDetail_visibilityBulk": "公开状态因批量操作而变更。",
+  "topicDetail_participantCount": "{count} 位参与者",
+  "@topicDetail_participantCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_totalLikes": "{count} 个赞",
+  "@topicDetail_totalLikes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_readMinutes": "阅读约 {count} 分钟",
+  "@topicDetail_readMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_linkCount": "{count} 个链接",
+  "@topicDetail_linkCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_linkClicks": "{count} 次点击",
+  "@topicDetail_linkClicks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_participantsLabel": "参与者",
+  "topicDetail_readMinutesLabel": "分钟阅读",
+  "topicDetail_linksLabel": "链接",
+  "topicDetail_mostLikedReplies": "获赞最多的回复",
+  "topicDetail_noLikedReplies": "还没有回复获得点赞",
+  "topicDetail_postUnit": "{count, plural, other {帖}}",
+  "@topicDetail_postUnit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_viewStatsTitle": "浏览量",
+  "topicDetail_totalViewsLabel": "总浏览量",
+  "topicDetail_dailyViews": "{count} 次浏览",
+  "@topicDetail_dailyViews": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_viewsTodaySoFar": "今天 · 统计中",
+  "topicDetail_viewExplainer": "每位访客每 8 小时最多计一次浏览",
+  "topicDetail_readerMode": "纯净阅读",
+  "reader_estimatedMinutes": "约 {minutes} 分钟",
+  "@reader_estimatedMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "reader_toc": "目录",
+  "reader_typesetting": "排版",
+  "reader_emptyToc": "本文暂无目录标题",
+  "reader_backToDiscussion": "返回原帖查看讨论",
+  "reader_backToDiscussionCount": "返回原帖查看讨论（{count} 条回复）",
+  "@reader_backToDiscussionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reader_endOfMainPost": "正文已读完",
+  "reader_fontSize": "字号",
+  "reader_lineSpacing": "行距",
+  "reader_spacingCompact": "紧凑",
+  "reader_spacingNormal": "标准",
+  "reader_spacingRelaxed": "宽松",
+  "reader_fontWeight": "字重",
+  "reader_weightNormal": "常规",
+  "reader_weightMedium": "适中",
+  "reader_weightSemiBold": "加粗",
+  "reader_fontFamily": "字体",
+  "reader_fontFollowTheme": "跟随主题",
+  "reader_fontMiSans": "MiSans",
+  "reader_fontSerif": "宋体（衬线）",
+  "reader_paperBackground": "纸张底色",
+  "reader_paperDefault": "默认",
+  "reader_paperWarm": "暖纸",
+  "reader_paperGreen": "护眼绿",
+  "reader_paperDarkHint": "深色模式下固定跟随当前深色主题",
+  "reader_resetTypesetting": "恢复默认",
+  "topicDetail_barGestureHint": "横拖选楼，长帖上移微调，长按开菜单",
+  "topicDetail_clearReturnHistory": "清除返回记录",
+  "topicDetail_quickReplyCollapse": "收起",
+  "topicDetail_quickReplyEmoji": "表情",
+  "topicDetail_quickReplyExpand": "展开编辑器",
+  "topicDetail_quickReplyFormattingHint": "包含格式内容，展开编辑器显示效果更好",
+  "topicDetail_quickReplyKeyboard": "键盘",
+  "topicDetail_quickReplyReplyingTo": "回复 #{postNumber} · {username}",
+  "@topicDetail_quickReplyReplyingTo": {
+    "placeholders": {
+      "postNumber": {
+        "type": "int"
+      },
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "topicDetail_quickReplySwitchTitle": "切换回复对象",
+  "topicDetail_quickReplySwitchBody": "当前回复还有未发送的内容，要怎么处理？",
+  "topicDetail_quickReplyKeepContent": "保留内容，改回复这一楼",
+  "topicDetail_quickReplySaveAndNew": "存为草稿，另写新回复",
+  "topicDetail_replyEntryClosed": "话题已关闭",
+  "topicDetail_replyEntryHint": "写下你的回复…",
+  "topicDetail_replyEntryLogin": "登录后参与讨论",
+  "topicDetail_replyEntryNoPermission": "暂无回复权限",
+  "topicDetail_replyEntryPrivateHint": "回复私信…",
+  "topicDetail_returnToPost": "回到 #{number}",
+  "@topicDetail_returnToPost": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_returnPostUnavailable": "原楼层已不可用，已定位到附近楼层",
+  "topic_scrubLiftHint": "按住上移可微调",
+  "topic_scrubNearby": "附近",
+  "topic_scrubSingle": "逐楼",
+  "topic_scrubStepHint": "左右挪动，一格一楼",
+  "topic_scrubWhole": "全帖",
+  "topic_timelineFineHint": "拖动时手指离轨道越远，定位越精细",
+  "topic_timelineLastRead": "上次读到",
+  "topic_timelineLatest": "最新",
+  "topic_timelineTop": "顶部"
 }

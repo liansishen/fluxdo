@@ -6,6 +6,7 @@ import 'package:app_icons/app_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/s.dart';
+import '../../models/translation_engine.dart';
 import '../../providers/ai_post_review_provider.dart';
 import '../../providers/ai_translation_provider.dart';
 import '../../providers/preferences_provider.dart';
@@ -16,6 +17,7 @@ import '../../services/linux_webview_render_service.dart';
 import '../../services/toast_service.dart';
 import '../../utils/dialog_utils.dart';
 import '../../utils/blocked_user_filter.dart';
+import '../../utils/platform_utils.dart';
 import '../../widgets/ai/ai_model_select_sheet.dart';
 import '../../providers/sticker_provider.dart';
 import '../../services/sticker_market_service.dart';
@@ -187,6 +189,19 @@ List<SettingsGroup> buildPreferencesGroups(BuildContext context) {
           ),
           condition: () => Platform.isAndroid,
         ),
+        SwitchModel(
+          id: 'imageDirectTextSelect',
+          title: l10n.imageViewer_directTextSelect,
+          subtitle: PlatformUtils.isDesktop
+              ? l10n.imageViewer_directTextSelectDescDesktop
+              : l10n.imageViewer_directTextSelectDescMobile,
+          icon: Symbols.document_scanner_rounded,
+          getValue: (ref) =>
+              ref.watch(preferencesProvider).imageDirectTextSelect,
+          onChanged: (ref, v) => ref
+              .read(preferencesProvider.notifier)
+              .setImageDirectTextSelect(v),
+        ),
       ],
     ),
     SettingsGroup(
@@ -243,6 +258,45 @@ List<SettingsGroup> buildPreferencesGroups(BuildContext context) {
               ref.watch(stickerMarketServiceProvider).baseUrl,
           onTap: (context, ref) => _showStickerBaseUrlDialog(context, ref),
         ),
+        SwitchModel(
+          id: 'stickerThumbnailProxy',
+          title: l10n.preferences_stickerThumbnailProxy,
+          subtitle: l10n.preferences_stickerThumbnailProxyDesc,
+          icon: Symbols.bolt_rounded,
+          getValue: (ref) => ref.watch(stickerThumbnailProxyProvider),
+          onChanged: (ref, v) =>
+              ref.read(stickerThumbnailProxyProvider.notifier).set(v),
+        ),
+        SwitchModel(
+          id: 'stickerDynamicOrder',
+          title: l10n.preferences_stickerDynamicOrder,
+          subtitle: l10n.preferences_stickerDynamicOrderDesc,
+          icon: Symbols.swap_vert_rounded,
+          getValue: (ref) => ref.watch(stickerDynamicOrderProvider),
+          onChanged: (ref, v) =>
+              ref.read(stickerDynamicOrderProvider.notifier).set(v),
+        ),
+        IntSliderModel(
+          id: 'stickerInsertScale',
+          title: l10n.preferences_stickerInsertScale,
+          subtitle: l10n.preferences_stickerInsertScaleDesc,
+          icon: Symbols.photo_size_select_large_rounded,
+          min: 10,
+          max: 100,
+          valueSuffix: '%',
+          getValue: (ref) => ref.watch(stickerInsertScaleProvider),
+          onChanged: (ref, v) =>
+              ref.read(stickerInsertScaleProvider.notifier).set(v),
+        ),
+        SwitchModel(
+          id: 'stickerTransferExternal',
+          title: l10n.preferences_stickerTransferExternal,
+          subtitle: l10n.preferences_stickerTransferExternalDesc,
+          icon: Symbols.cloud_upload_rounded,
+          getValue: (ref) => ref.watch(stickerTransferExternalProvider),
+          onChanged: (ref, v) =>
+              ref.read(stickerTransferExternalProvider.notifier).set(v),
+        ),
       ],
     ),
     SettingsGroup(
@@ -297,12 +351,45 @@ List<SettingsGroup> buildPreferencesGroups(BuildContext context) {
             await notifier.setAiTranslationEnabled(v);
             if (!v) return;
             final prefs = ref.read(preferencesProvider);
-            if (prefs.aiTranslationModelKey != null) return;
+            if (prefs.translationEngine != TranslationEngine.ai ||
+                prefs.aiTranslationModelKey != null) {
+              return;
+            }
             final selected = ref.read(aiTranslationSelectedModelProvider);
             if (selected == null) return;
             await notifier.setAiTranslationModelKey(
               buildAiModelKey(selected.provider.id, selected.model.id),
             );
+          },
+        ),
+        ActionModel(
+          id: 'translationEngine',
+          title: l10n.ai_translationEngine,
+          icon: Symbols.translate_rounded,
+          visibleWhen: (ref) =>
+              ref.watch(preferencesProvider).aiTranslationEnabled,
+          getDynamicSubtitle: (ref) => translationEngineLabel(
+            ref.watch(preferencesProvider).translationEngine,
+          ),
+          onTap: (context, ref) async {
+            final engine = await showAppDialog<TranslationEngine>(
+              context: context,
+              builder: (ctx) => SimpleDialog(
+                title: Text(l10n.ai_translationEngine),
+                children: [
+                  for (final engine in TranslationEngine.values)
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(ctx, engine),
+                      child: Text(translationEngineLabel(engine)),
+                    ),
+                ],
+              ),
+            );
+            if (engine != null && context.mounted) {
+              await ref
+                  .read(preferencesProvider.notifier)
+                  .setTranslationEngine(engine);
+            }
           },
         ),
         ActionModel(

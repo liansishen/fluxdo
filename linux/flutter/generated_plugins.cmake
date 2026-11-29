@@ -12,6 +12,8 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_timezone
   gtk
   irondash_engine_context
+  media_kit_libs_linux
+  media_kit_video
   quickjs_engine
   record_linux
   super_native_extensions

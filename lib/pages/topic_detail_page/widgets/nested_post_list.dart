@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
@@ -11,6 +12,7 @@ import '../../../l10n/s.dart';
 import '../../../models/nested_reading_position.dart';
 import '../../../widgets/nested/nested_reading_scope.dart';
 import '../../../models/topic.dart';
+import '../../../models/pending_post.dart';
 import '../../../providers/nested_topic_provider.dart';
 import '../../../providers/preferences_provider.dart';
 import '../../../theme/mojian_theme.dart';
@@ -24,10 +26,48 @@ import '../../../widgets/post/post_item/widgets/vscode_post_source.dart';
 import 'topic_detail_header.dart';
 import 'shared_issue_button.dart';
 import 'topic_more_topics.dart';
+import 'topic_status_notices.dart';
 import 'private_message_participants.dart';
+import 'pending_posts_section.dart';
+
+/// 将下一条主回复操作交给页面浮层，列表负责判断可用性与执行定位。
+class NestedPostListController extends ChangeNotifier
+    implements ValueListenable<VoidCallback?> {
+  VoidCallback? _nextRoot;
+  bool _scheduled = false;
+  bool _disposed = false;
+
+  @override
+  VoidCallback? get value => _nextRoot;
+
+  void _update(VoidCallback? nextRoot) {
+    if (_disposed || _nextRoot == nextRoot) return;
+    _nextRoot = nextRoot;
+    if (_scheduled) return;
+    _scheduled = true;
+    // 列表重建、卸载也会改变操作可用性，帧结束后再通知同层浮动按钮。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!_disposed) notifyListeners();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _detach(VoidCallback nextRoot) {
+    if (_nextRoot == nextRoot) _update(null);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _nextRoot = null;
+    super.dispose();
+  }
+}
 
 /// 嵌套视图帖子列表 — 在现有 TopicDetailPage 内替换平铺帖子流
 class NestedPostList extends ConsumerStatefulWidget {
+  final NestedPostListController? controller;
   final NestedTopicState nestedState;
   final NestedTopicParams params;
   final TopicDetail detail;
@@ -36,6 +76,8 @@ class NestedPostList extends ConsumerStatefulWidget {
   final ScrollController scrollController;
   final GlobalKey headerKey;
   final bool isLoggedIn;
+  final void Function(PendingPost pending)? onWithdrawPendingPost;
+  final void Function(PendingPost pending)? onWithdrawAndEditPendingPost;
   final int? removingPrivateMessageParticipantId;
   final String? removingPrivateMessageGroupName;
   final ValueChanged<TopicUser>? onRemovePrivateMessageParticipant;
@@ -69,13 +111,18 @@ class NestedPostList extends ConsumerStatefulWidget {
   final NestedReadingPosition? resumePosition;
   final NestedReadingPosition? restorePosition;
   final int? fullTargetPostNumber;
+
+  /// 页面在切换视图前加载的完整定位路径，避免换视图后再次请求失败。
+  final List<int>? fullTargetPath;
   final bool active;
   final ValueChanged<NestedReadingPosition>? onPositionChanged;
   final VoidCallback? onResume;
   final VoidCallback? onFullTargetConsumed;
   final ValueChanged<int>? onViewportPostChanged;
+  final ValueChanged<bool>? onPositioned;
   const NestedPostList({
     super.key,
+    this.controller,
     required this.nestedState,
     required this.params,
     required this.detail,
@@ -84,6 +131,8 @@ class NestedPostList extends ConsumerStatefulWidget {
     required this.scrollController,
     required this.headerKey,
     required this.isLoggedIn,
+    this.onWithdrawPendingPost,
+    this.onWithdrawAndEditPendingPost,
     this.removingPrivateMessageParticipantId,
     this.removingPrivateMessageGroupName,
     this.onRemovePrivateMessageParticipant,
@@ -108,11 +157,13 @@ class NestedPostList extends ConsumerStatefulWidget {
     this.resumePosition,
     this.restorePosition,
     this.fullTargetPostNumber,
+    this.fullTargetPath,
     this.active = true,
     this.onPositionChanged,
     this.onResume,
     this.onFullTargetConsumed,
     this.onViewportPostChanged,
+    this.onPositioned,
   });
 
   @override
@@ -183,6 +234,9 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
   @override
   void didUpdateWidget(covariant NestedPostList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller?._detach(_nextRoot);
+    }
     if (widget.topicId != oldWidget.topicId ||
         widget.nestedState.sort != oldWidget.nestedState.sort) {
       _sourceDisplayStates.clear();
@@ -194,8 +248,16 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
       _session.sort = widget.nestedState.sort;
       _scrolledToTarget = null;
     }
+    if (widget.restorePosition != null &&
+        widget.restorePosition != oldWidget.restorePosition) {
+      _expansionState
+        ..clear()
+        ..addAll(widget.restorePosition!.expanded);
+    }
     if (widget.fullTargetPostNumber != null &&
-        widget.fullTargetPostNumber != _handledFullTarget) {
+        (widget.fullTargetPostNumber != _handledFullTarget ||
+            widget.relocateToken != oldWidget.relocateToken)) {
+      _handledFullTarget = null;
       unawaited(_revealFullTarget(widget.fullTargetPostNumber!));
     } else if (widget.nestedState.targetPostNumber !=
             oldWidget.nestedState.targetPostNumber ||
@@ -281,13 +343,16 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
   }
 
   Future<void> _positionContext() async {
-    final target = widget.nestedState.targetPostNumber;
+    final target =
+        widget.restorePosition?.postNumber ??
+        widget.nestedState.targetPostNumber;
     if (!widget.nestedState.contextMode ||
         target == null ||
         _scrolledToTarget == target) {
       return;
     }
     final operation = ++_operation;
+    final onPositioned = widget.onPositioned;
     _restoring = true;
     _highlightTarget = target;
     final restore = widget.restorePosition;
@@ -298,6 +363,10 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
     _scrolledToTarget = target;
     _restoring = false;
     _viewport.scheduleSample();
+    await _nextFrame();
+    if (mounted && operation == _operation) {
+      onPositioned?.call(_viewport.find(target) != null);
+    }
   }
 
   Future<void> _revealFullTarget(
@@ -307,7 +376,9 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
     if (_handledFullTarget == target) return;
     _handledFullTarget = target;
     final operation = ++_operation;
+    final onPositioned = widget.onPositioned;
     _restoring = true;
+    var succeeded = false;
     try {
       if (target <= 1) {
         await _nextFrame();
@@ -317,6 +388,7 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
           await _alignPost(target, widget.restorePosition!.offset);
         }
         if (mounted) widget.onFullTargetConsumed?.call();
+        succeeded = true;
         return;
       }
       final notifier = ref.read(nestedTopicProvider(widget.params).notifier);
@@ -325,7 +397,7 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
         await notifier.changeSort(desiredSort);
         if (!mounted) return;
       }
-      final path = await notifier.revealPost(target);
+      final path = widget.fullTargetPath ?? await notifier.revealPost(target);
       if (!mounted || operation != _operation) return;
       for (final post in path) {
         _expansionState[post] = true;
@@ -363,6 +435,7 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
         throw StateError('Target body unavailable');
       }
       if (mounted) widget.onFullTargetConsumed?.call();
+      succeeded = true;
     } catch (_) {
       if (mounted) widget.onFullTargetConsumed?.call();
       if (mounted) {
@@ -375,12 +448,17 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
         _restoring = false;
         setState(() {});
         _viewport.scheduleSample();
+        await _nextFrame();
+        if (mounted && operation == _operation) {
+          onPositioned?.call(succeeded);
+        }
       }
     }
   }
 
   void _onSample(Set<int> visible, NestedReadingPosition? position) {
     if (!widget.active) {
+      widget.controller?._update(null);
       widget.onVisiblePostsChanged?.call({});
       return;
     }
@@ -394,8 +472,10 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
       sort: widget.nestedState.sort,
       expanded: Map.of(_expansionState),
     );
+    final previousRoot = _lastPosition?.rootPostNumber;
     _lastPosition = saved;
     _currentRoot.value = saved.rootPostNumber;
+    if (previousRoot != saved.rootPostNumber) _updateNextRoot();
     widget.onViewportPostChanged?.call(saved.postNumber);
     _session
       ..position = saved
@@ -439,7 +519,26 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
     await _alignPost(anchor.postNumber, anchor.offset);
   }
 
+  void _updateNextRoot() {
+    final ns = widget.nestedState;
+    final current = _lastPosition?.rootPostNumber;
+    final roots = BlockedUserFilter.visibleNestedNodes(
+      ns.roots,
+      widget.blockedUsernames,
+    );
+    final index = roots.indexWhere((node) => node.post.postNumber == current);
+    final hasNext =
+        widget.active &&
+        !ns.contextMode &&
+        roots.isNotEmpty &&
+        current != null &&
+        (current == 1 || index >= 0) &&
+        (index + 1 < roots.length || ns.hasMoreRoots);
+    widget.controller?._update(hasNext ? _nextRoot : null);
+  }
+
   Future<void> _nextRoot() async {
+    if (!mounted) return;
     final current = _lastPosition?.rootPostNumber;
     final roots = BlockedUserFilter.visibleNestedNodes(
       widget.nestedState.roots,
@@ -472,6 +571,7 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
   @override
   void dispose() {
     ++_operation;
+    widget.controller?._detach(_nextRoot);
     widget.scrollController.removeListener(_onScroll);
     _viewport.dispose();
     _currentRoot.dispose();
@@ -503,6 +603,7 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
 
   @override
   Widget build(BuildContext context) {
+    _updateNextRoot();
     final maxDepth = _getMaxDepth(context);
 
     // 各帖正文通过独立几何锚点上报可见性。
@@ -563,6 +664,7 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
             if (_restoring) {
               ++_operation;
               _restoring = false;
+              widget.onPositioned?.call(false);
             }
           }
           if (notification is ScrollEndNotification) _viewport.scheduleSample();
@@ -799,8 +901,25 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
                     },
                   ),
 
-                // 帖子流末尾的推荐区(同平铺视图,根节点全部加载完才出现;
-                // context 定位模式只展示局部,不放推荐区)
+                if (!contextMode &&
+                    !ns.hasMoreRoots &&
+                    widget.detail.pendingPosts.isNotEmpty &&
+                    widget.onWithdrawPendingPost != null &&
+                    widget.onWithdrawAndEditPendingPost != null)
+                  SliverToBoxAdapter(
+                    child: PendingPostsSection(
+                      pendingPosts: widget.detail.pendingPosts,
+                      onWithdraw: widget.onWithdrawPendingPost!,
+                      onWithdrawAndEdit: widget.onWithdrawAndEditPendingPost!,
+                    ),
+                  ),
+
+                // 同平铺视图，根节点全部加载完后展示话题提示和推荐区。
+                // context 定位模式只展示局部帖子。
+                if (!contextMode && !ns.hasMoreRoots)
+                  SliverToBoxAdapter(
+                    child: TopicStatusNotices(detail: widget.detail),
+                  ),
                 if (!contextMode && !ns.hasMoreRoots)
                   SliverToBoxAdapter(
                     child: MoreTopicsSection(detail: widget.detail),
@@ -832,33 +951,34 @@ class _NestedPostListState extends ConsumerState<NestedPostList> {
                 right: 0,
                 child: LinearProgressIndicator(),
               ),
-            PositionedDirectional(
-              end: 16,
-              bottom:
-                  (sourceMode ? 44 : 100) +
-                  MediaQuery.paddingOf(context).bottom,
-              child: !contextMode && roots.isNotEmpty
-                  ? ValueListenableBuilder<int?>(
-                      valueListenable: _currentRoot,
-                      builder: (context, current, _) {
-                        final index = roots.indexWhere(
-                          (node) => node.post.postNumber == current,
-                        );
-                        final hasNext =
-                            current != null &&
-                            (current == 1 || index >= 0) &&
-                            (index + 1 < roots.length || ns.hasMoreRoots);
-                        if (!hasNext) return const SizedBox.shrink();
-                        return FloatingActionButton(
-                          heroTag: null,
-                          tooltip: context.l10n.nested_nextRoot,
-                          onPressed: _nextRoot,
-                          child: const Icon(Icons.skip_next_rounded),
-                        );
-                      },
-                    )
-                  : const SizedBox.shrink(),
-            ),
+            if (widget.controller == null)
+              PositionedDirectional(
+                end: 16,
+                bottom:
+                    (sourceMode ? 44 : 100) +
+                    MediaQuery.paddingOf(context).bottom,
+                child: !contextMode && roots.isNotEmpty
+                    ? ValueListenableBuilder<int?>(
+                        valueListenable: _currentRoot,
+                        builder: (context, current, _) {
+                          final index = roots.indexWhere(
+                            (node) => node.post.postNumber == current,
+                          );
+                          final hasNext =
+                              current != null &&
+                              (current == 1 || index >= 0) &&
+                              (index + 1 < roots.length || ns.hasMoreRoots);
+                          if (!hasNext) return const SizedBox.shrink();
+                          return FloatingActionButton(
+                            heroTag: null,
+                            tooltip: context.l10n.nested_nextRoot,
+                            onPressed: _nextRoot,
+                            child: const Icon(Icons.skip_next_rounded),
+                          );
+                        },
+                      )
+                    : const SizedBox.shrink(),
+              ),
           ],
         ),
       ),

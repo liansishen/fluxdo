@@ -31,9 +31,12 @@ import '../../../widgets/post/post_item/vscode_line_index.dart';
 import '../../../widgets/post/post_item/widgets/vscode_post_source.dart';
 import '../../../widgets/post/quote_image_scope.dart';
 import '../controllers/post_warm_scheduler.dart';
+import '../controllers/topic_detail_controller.dart' show PostSegmentRange;
+import 'topic_bottom_bar.dart';
 import 'topic_detail_header.dart';
 import 'shared_issue_button.dart';
 import 'topic_more_topics.dart';
+import 'topic_status_notices.dart';
 import 'typing_indicator.dart';
 import 'pending_posts_section.dart';
 import 'private_message_participants.dart';
@@ -77,6 +80,9 @@ class TopicPostList extends ConsumerStatefulWidget {
   final int centerPostIndex;
   final int? dividerPostIndex;
   final void Function(int postNumber) onFirstVisiblePostChanged;
+
+  /// 以楼层为单位的连续阅读位置。楼层顶部为起点，楼内按视线的位置推进。
+  final ValueChanged<double>? onReadingProgress;
   final void Function(Set<int> visiblePostNumbers)? onVisiblePostsChanged;
   final void Function(Map<int, int>)? onScrollIndexMappingChanged;
   final void Function(Map<int, int>)? onScrollIndexToPostNumberChanged;
@@ -117,6 +123,13 @@ class TopicPostList extends ConsumerStatefulWidget {
   /// 待审核回复操作回调(撤回 / 撤回并重新编辑);任一为 null 则不显示待审块
   final void Function(PendingPost pending)? onWithdrawPendingPost;
   final void Function(PendingPost pending)? onWithdrawAndEditPendingPost;
+
+  /// 帖子流读到底后的内联回复入口（宽屏阅读栏形态下提供）
+  final Widget? trailingReplyEntry;
+
+  /// 额外的末尾留白（宽屏停靠编辑器打开时的高度），编辑器开着也能把
+  /// 最后的帖子滚到它上方
+  final ValueListenable<double>? extraBottomInset;
 
   /// 高亮指定用户的 boost（从 boost 通知跳转时使用）
   final String? highlightBoostUsername;
@@ -164,6 +177,7 @@ class TopicPostList extends ConsumerStatefulWidget {
     required this.centerPostIndex,
     required this.dividerPostIndex,
     required this.onFirstVisiblePostChanged,
+    this.onReadingProgress,
     this.onVisiblePostsChanged,
     this.onScrollIndexMappingChanged,
     this.onScrollIndexToPostNumberChanged,
@@ -189,6 +203,8 @@ class TopicPostList extends ConsumerStatefulWidget {
     this.onShowPostDetail,
     this.onWithdrawPendingPost,
     this.onWithdrawAndEditPendingPost,
+    this.trailingReplyEntry,
+    this.extraBottomInset,
     this.isActivitySort = false,
     this.onAnswerSortChanged,
     this.headingAnchorRegistry,
@@ -200,6 +216,8 @@ class TopicPostList extends ConsumerStatefulWidget {
 
 class _TopicPostListState extends ConsumerState<TopicPostList> {
   int? _lastReportedPostNumber;
+  Map<int, PostSegmentRange> _segmentRanges = const {};
+  ({List<int> stream, int id, int? nextId, int start, int end})? _readingRange;
   bool _isThrottled = false;
 
   /// TYPING 诊断日志去重:上次记录的 typing 人数(见 build 内 Consumer)
@@ -495,7 +513,7 @@ class _TopicPostListState extends ConsumerState<TopicPostList> {
     // closest 兜底必命中它 —— 进度条瞬跳到 N/N(或视口顶帖),回弹才
     // 恢复;visiblePosts 误报更会经 screenTrack 把末帖标记已读,污染
     // 服务端 lastRead。回界后滚动通知会再次触发本方法,无需补偿。
-    if (position.outOfRange) return;
+    if (!position.hasContentDimensions || position.outOfRange) return;
     final viewportHeight = position.viewportDimension;
 
     // 视口可见区域的上下边界
@@ -522,6 +540,8 @@ class _TopicPostListState extends ConsumerState<TopicPostList> {
 
     // === 找到 eyeline 所在的帖子并收集可见帖子 ===
     int? eyelinePostIndex;
+    int? readingSegment;
+    double withinSegment = 0;
     final visiblePostNumbers = <int>{};
     double closestDistance = double.infinity;
     int? closestPostIndex;
@@ -561,13 +581,19 @@ class _TopicPostListState extends ConsumerState<TopicPostList> {
         eyelinePostIndex = _postNumberToIndex[postNumber];
       }
 
-      // 记录距 eyeline 最近的帖子（兜底用）
+      // 优先取包含视线的段，帖子间隙与底部留白取最近的一段。
       final distance = topY > eyeline
           ? topY - eyeline
           : (bottomY < eyeline ? eyeline - bottomY : 0.0);
-      if (distance < closestDistance) {
+      if (distance < closestDistance ||
+          (topY <= eyeline && eyeline < bottomY)) {
         closestDistance = distance;
         closestPostIndex = _postNumberToIndex[postNumber];
+        readingSegment = entry.key;
+        final height = renderBox.size.height;
+        withinSegment = height > 0
+            ? ((eyeline - topY) / height).clamp(0.0, 1.0)
+            : 0;
       }
     }
 
@@ -588,6 +614,66 @@ class _TopicPostListState extends ConsumerState<TopicPostList> {
         widget.onFirstVisiblePostChanged(reportPostNumber);
       }
     }
+    _reportReadingProgress(position, readingSegment, withinSegment);
+  }
+
+  void _reportReadingProgress(
+    ScrollPosition position,
+    int? segmentIndex,
+    double withinSegment,
+  ) {
+    final report = widget.onReadingProgress;
+    final stream = detail.postStream.stream;
+    if (report == null || stream.isEmpty) return;
+    // 可见区域可能全是话题标题或帖后的推荐区，仍要能到达进度两端。
+    if (!hasMoreAfter && position.pixels >= position.maxScrollExtent) {
+      report(stream.length.toDouble());
+      return;
+    }
+    if (!hasMoreBefore && position.pixels <= position.minScrollExtent) {
+      report(0);
+      return;
+    }
+    if (segmentIndex == null ||
+        segmentIndex < 0 ||
+        segmentIndex >= _renderSegments.length) {
+      return;
+    }
+    final segment = _renderSegments[segmentIndex];
+    final post = segment.post;
+    final posts = detail.postStream.posts;
+    final nextIndex = segment.postIndex + 1;
+    final nextId = nextIndex < posts.length ? posts[nextIndex].id : null;
+    // 同一楼内逐帧复用索引。遇到屏蔽楼层时，连续衔接到下一篇可见帖子。
+    var range = _readingRange;
+    if (range == null ||
+        !identical(range.stream, stream) ||
+        range.id != post.id ||
+        range.nextId != nextId) {
+      final start = stream.indexOf(post.id);
+      if (start < 0) return;
+      var end = start + 1;
+      if (nextId != null && (end >= stream.length || stream[end] != nextId)) {
+        final next = stream.indexOf(nextId);
+        if (next >= 0) end = next;
+      }
+      range = _readingRange = (
+        stream: stream,
+        id: post.id,
+        nextId: nextId,
+        start: start,
+        end: end,
+      );
+    }
+
+    final segments = _segmentRanges[post.postNumber];
+    if (segments == null) return;
+    final count = segments.lastScrollIndex - segments.firstScrollIndex + 1;
+    final throughPost =
+        (segmentIndex - segments.firstScrollIndex + withinSegment) / count;
+    final start = segment.postIndex == 0 && !hasMoreBefore ? 0 : range.start;
+    final end = nextId == null && !hasMoreAfter ? stream.length : range.end;
+    report(start + (end - start) * throughPost);
   }
 
   /// 处理滚动通知，同时更新可见帖子
@@ -802,6 +888,7 @@ class _TopicPostListState extends ConsumerState<TopicPostList> {
     _renderSegments = segments;
     _postIndexToScrollIndex = postIndexToScrollIndex;
     _scrollIndexToPostNumber = scrollIndexToPostNumber;
+    _segmentRanges = postSegmentRanges;
     _postNumberToIndex = postNumberToIndex;
     segmentsStopwatch.stop();
     if (segmentsStopwatch.elapsedMilliseconds >= 4) {
@@ -1156,8 +1243,32 @@ class _TopicPostListState extends ConsumerState<TopicPostList> {
                   },
                 ),
 
-              // 帖子流末尾的推荐区(相关话题 / 建议话题),对齐网页版
-              // more-topics:只在已加载到话题末尾时出现
+              // 帖子流末尾的状态提示与推荐区(相关话题 / 建议话题),对齐网页版:
+              // 只在已加载到话题末尾时出现
+              if (!hasMoreAfter)
+                SliverToBoxAdapter(
+                  child: _wrapContent(
+                    context,
+                    widget.trailingReplyEntry == null
+                        ? TopicStatusNotices(detail: detail)
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              TopicStatusNotices(detail: detail),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  16,
+                                  8,
+                                ),
+                                child: widget.trailingReplyEntry!,
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+
               if (!hasMoreAfter)
                 SliverToBoxAdapter(
                   child: _wrapContent(
@@ -1178,13 +1289,26 @@ class _TopicPostListState extends ConsumerState<TopicPostList> {
                   ),
                 ),
 
-              SliverPadding(
-                padding: EdgeInsets.only(
-                  bottom:
-                      (VscodePostSource.enabled(context) ? 44 : 80) +
-                      MediaQuery.of(context).padding.bottom,
+              if (widget.extraBottomInset != null)
+                SliverToBoxAdapter(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: widget.extraBottomInset!,
+                    builder: (context, inset, _) {
+                      final base = VscodePostSource.enabled(context)
+                          ? 44.0 + MediaQuery.paddingOf(context).bottom
+                          : TopicBottomBarMetrics.occupiedHeight(context);
+                      return SizedBox(height: inset > base ? inset : base);
+                    },
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    bottom: VscodePostSource.enabled(context)
+                        ? 44 + MediaQuery.paddingOf(context).bottom
+                        : 80 + MediaQuery.of(context).padding.bottom,
+                  ),
                 ),
-              ),
               // 滚动锚定哨兵(center/after 区):全局最后布局,守护 forward
               // 区的空闲期高度变化(before 区约束不含对面区尺寸,单哨兵会
               // 对 forward 区变化失明,故首尾各一)

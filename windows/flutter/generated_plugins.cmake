@@ -14,6 +14,8 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_timezone
   gal
   irondash_engine_context
+  media_kit_libs_windows_video
+  media_kit_video
   quickjs_engine
   record_windows
   screen_brightness_windows

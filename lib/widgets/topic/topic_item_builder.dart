@@ -44,10 +44,11 @@ TopicCardLayout obtainTopicItemLayout({
   required BuildContext context,
   required Topic topic,
   Map<int, Category>? categoryMap,
+  double? availableWidth,
   double? statsAvailableWidth,
   bool messageStyle = false,
 }) {
-  final cardWidth = topicCardWidthFor(context);
+  final cardWidth = availableWidth ?? topicCardWidthFor(context);
   final categoryId = int.tryParse(topic.categoryId);
   return TopicCardLayout.obtain(
     identity: 'topic:${topic.id}',
@@ -71,6 +72,8 @@ TopicCardLayout obtainTopicItemLayout({
 /// 宽度包装。普通/私信话题卡默认走自绘(单渲染对象,挂载帧纯绘制,
 /// 见 [TopicCardLayout]);带自定义 topWidget/middleWidget 的调用方
 /// (书签有专用自绘接线)与置顶卡走 widget 版。
+/// 已统一页面宽度的调用方通过 LayoutBuilder 传入 [availableWidth]，
+/// 排版使用该实际宽度，并跳过默认的桌面居中限宽。
 Widget buildTopicItem({
   required BuildContext context,
   required Topic topic,
@@ -83,6 +86,7 @@ Widget buildTopicItem({
   Widget? middleWidget,
   bool messageStyle = false,
   Map<int, Category>? categoryMap,
+  double? availableWidth,
   double? statsAvailableWidth,
   List<PreviewAction>? previewActions,
   WidgetBuilder? previewCustomActionPanelBuilder,
@@ -179,6 +183,7 @@ Widget buildTopicItem({
           context: context,
           topic: topic,
           categoryMap: categoryMap,
+          availableWidth: availableWidth,
           statsAvailableWidth: statsAvailableWidth,
           messageStyle: messageStyle,
         )
@@ -237,7 +242,7 @@ Widget buildTopicItem({
     },
   );
 
-  if (!isMobile) {
+  if (!isMobile && availableWidth == null) {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(

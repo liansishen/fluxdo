@@ -24,6 +24,7 @@ class _Service implements DiscourseService {
 
   @override
   Future<NotificationListResponse> getRecentNotifications({
+    List<String>? types,
     bool silent = false,
   }) async {
     calls.add(silent);

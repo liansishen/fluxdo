@@ -106,5 +106,9 @@
       }
     }
   },
-  "dataManagement_title": "数据管理"
+  "dataManagement_title": "数据管理",
+  "dataManagement_ocrModel": "离线识字模型",
+  "dataManagement_ocrModelNotDownloaded": "未下载",
+  "dataManagement_clearOcrModelTitle": "删除离线识字模型",
+  "dataManagement_clearOcrModelContent": "删除后可释放本地存储空间，下次使用图片识字或隐私打码时可重新下载。"
 }

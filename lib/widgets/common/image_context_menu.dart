@@ -1,8 +1,12 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:app_icons/app_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:super_clipboard/super_clipboard.dart';
 import '../../l10n/s.dart';
+import '../../models/sticker.dart';
+import '../markdown_editor/sticker_favorite_ui.dart';
 import '../../utils/image_save_utils.dart';
 import '../../utils/share_utils.dart';
 import '../../models/topic.dart';
@@ -54,6 +58,10 @@ class ImageContextMenu {
     ImageLiftSpec? lift,
     /// 原始文件名(接口/cooked 提供):分享与「查看大图」的命名依据。
     String? fileName,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     final originalUrl = DiscourseImageUtils.getOriginalUrl(imageUrl);
 
@@ -71,6 +79,10 @@ class ImageContextMenu {
         quoteMarkdown: quoteMarkdown,
         heroTag: heroTag,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
+        editLabel: editLabel,
       );
     } else {
       _showMobileMenu(
@@ -86,6 +98,10 @@ class ImageContextMenu {
         heroTag: heroTag,
         lift: lift,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
+        editLabel: editLabel,
       );
     }
   }
@@ -103,6 +119,10 @@ class ImageContextMenu {
     String? quoteMarkdown,
     String? heroTag,
     String? fileName,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     final overlayRenderObject = Overlay.of(context).context.findRenderObject();
     if (overlayRenderObject is! RenderBox || !overlayRenderObject.hasSize) {
@@ -118,6 +138,10 @@ class ImageContextMenu {
         quoteMarkdown: quoteMarkdown,
         heroTag: heroTag,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
+        editLabel: editLabel,
       );
       return;
     }
@@ -127,6 +151,30 @@ class ImageContextMenu {
     );
 
     final items = <PopupMenuEntry<String>>[
+      if (onEdit != null)
+        PopupMenuItem(
+          value: 'edit',
+          child: _MenuItemRow(
+            icon: Symbols.edit_rounded,
+            label: editLabel ?? S.current.imageUpload_editImage,
+          ),
+        ),
+      if (onRecognize != null)
+        PopupMenuItem(
+          value: 'recognize',
+          child: _MenuItemRow(
+            icon: Symbols.document_scanner_rounded,
+            label: S.current.imageViewer_recognizeText,
+          ),
+        ),
+      if (onTranslate != null)
+        PopupMenuItem(
+          value: 'translate',
+          child: _MenuItemRow(
+            icon: Symbols.translate_rounded,
+            label: S.current.imageViewer_translateImage,
+          ),
+        ),
       if (showViewFullImage)
         PopupMenuItem(
           value: 'viewFull',
@@ -148,6 +196,13 @@ class ImageContextMenu {
         child: _MenuItemRow(
           icon: Symbols.save_alt_rounded,
           label: ImageSaveUtils.actionLabel,
+        ),
+      ),
+      PopupMenuItem(
+        value: 'favoriteSticker',
+        child: _MenuItemRow(
+          icon: Symbols.add_reaction_rounded,
+          label: S.current.sticker_saveImageAsSticker,
         ),
       ),
       // Linux 上 share_plus 不支持分享文件,隐藏该项(保存仍可用)
@@ -203,6 +258,9 @@ class ImageContextMenu {
         quoteMarkdown: quoteMarkdown,
         heroTag: heroTag,
         fileName: fileName,
+        onEdit: onEdit,
+        onRecognize: onRecognize,
+        onTranslate: onTranslate,
       );
     });
   }
@@ -221,8 +279,33 @@ class ImageContextMenu {
     String? heroTag,
     String? fileName,
     VoidCallback? onClose,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     return [
+      if (onEdit != null)
+        _MobileAction(
+          'edit',
+          Symbols.edit_rounded,
+          editLabel ?? S.current.imageUpload_editImage,
+          onEdit,
+        ),
+      if (onRecognize != null)
+        _MobileAction(
+          'recognize',
+          Symbols.document_scanner_rounded,
+          S.current.imageViewer_recognizeText,
+          onRecognize,
+        ),
+      if (onTranslate != null)
+        _MobileAction(
+          'translate',
+          Symbols.translate_rounded,
+          S.current.imageViewer_translateImage,
+          onTranslate,
+        ),
       if (showViewFullImage)
         _MobileAction(
           'viewFull',
@@ -259,6 +342,17 @@ class ImageContextMenu {
         Symbols.save_alt_rounded,
         ImageSaveUtils.actionLabel,
         () => _saveImage(originalUrl, fileName: fileName),
+      ),
+      _MobileAction(
+        'favoriteSticker',
+        Symbols.add_reaction_rounded,
+        S.current.sticker_saveImageAsSticker,
+        () => _saveAsSticker(
+          context,
+          originalUrl: originalUrl,
+          displayUrl: imageUrl,
+          fileName: fileName,
+        ),
       ),
       if (ShareUtils.canShareFiles)
         _MobileAction(
@@ -325,6 +419,10 @@ class ImageContextMenu {
     String? heroTag,
     String? fileName,
     ImageLiftSpec? lift,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
+    String? editLabel,
   }) {
     final actions = _mobileActions(
       context: context,
@@ -338,6 +436,10 @@ class ImageContextMenu {
       heroTag: heroTag,
       fileName: fileName,
       onClose: onClose,
+      onEdit: onEdit,
+      onRecognize: onRecognize,
+      onTranslate: onTranslate,
+      editLabel: editLabel,
     );
 
     if (lift != null && lift.sourceContext.mounted) {
@@ -401,8 +503,17 @@ class ImageContextMenu {
     String? quoteMarkdown,
     String? heroTag,
     String? fileName,
+    VoidCallback? onEdit,
+    VoidCallback? onRecognize,
+    VoidCallback? onTranslate,
   }) {
     switch (action) {
+      case 'edit':
+        onEdit?.call();
+      case 'recognize':
+        onRecognize?.call();
+      case 'translate':
+        onTranslate?.call();
       case 'viewFull':
         ImageViewerPage.open(
           context,
@@ -418,6 +529,13 @@ class ImageContextMenu {
         ToastService.showSuccess(S.current.common_linkCopied);
       case 'save':
         _saveImage(originalUrl, fileName: fileName);
+      case 'favoriteSticker':
+        _saveAsSticker(
+          context,
+          originalUrl: originalUrl,
+          displayUrl: imageUrl,
+          fileName: fileName,
+        );
       case 'share':
         _shareImage(originalUrl, fileName: fileName);
       case 'quote':
@@ -490,6 +608,47 @@ class ImageContextMenu {
     } catch (e) {
       debugPrint('[ImageContextMenu] saveImage error: $e');
       ToastService.showError(S.current.share_saveFailed);
+    }
+  }
+
+  /// 收藏为表情:图片本来就在论坛 CDN 上,只记录地址与尺寸,不重新上传。
+  /// 尺寸从原图字节读(通常已在缓存里),发送时生成带尺寸的图片语法。
+  static Future<void> _saveAsSticker(
+    BuildContext context, {
+    required String originalUrl,
+    required String displayUrl,
+    String? fileName,
+  }) async {
+    try {
+      final bytes = await BlobImageCache.fetch(
+        BlobImageCache.contentBucket,
+        originalUrl,
+      );
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final width = descriptor.width;
+      final height = descriptor.height;
+      descriptor.dispose();
+      buffer.dispose();
+      final name =
+          ShareUtils.safeFileBaseName(fileName) ??
+          Uri.tryParse(originalUrl)?.pathSegments.lastOrNull?.split('.').first ??
+          'sticker';
+      final item = StickerItem(
+        id: 'fav:$originalUrl',
+        name: name,
+        url: originalUrl,
+        // 帖子里显示的是压缩版,缩略图优先用它
+        displayUrl: displayUrl != originalUrl ? displayUrl : null,
+        width: width,
+        height: height,
+        groupId: '',
+      );
+      if (!context.mounted) return;
+      await favoriteSticker(context, item);
+    } catch (e) {
+      debugPrint('[ImageContextMenu] saveAsSticker error: $e');
+      ToastService.showError(S.current.sticker_favoriteFailed);
     }
   }
 

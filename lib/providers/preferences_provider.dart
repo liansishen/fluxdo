@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/composer_tool_defaults.dart';
 import '../models/topic_card_style.dart';
+import '../models/translation_engine.dart';
 import '../models/vscode_body_style.dart';
 import '../navigation/nav_action_bus.dart';
 import '../services/network/request_scheduler_config.dart';
@@ -45,6 +46,26 @@ enum BookmarksOpenMode {
     return BookmarksOpenMode.values.firstWhere(
       (mode) => mode.name == value,
       orElse: () => BookmarksOpenMode.defaultRoute,
+    );
+  }
+}
+
+/// 话题页回复入口打开哪种编辑器
+enum ReplyComposerMode {
+  /// 默认快捷回复；开启富文本编辑器且内容需要格式（引用、已有带格式的
+  /// 草稿）时直接打开完整编辑器
+  auto,
+
+  /// 总是快捷回复（需要时手动展开）
+  quick,
+
+  /// 总是完整编辑器
+  full;
+
+  static ReplyComposerMode fromString(String? value) {
+    return ReplyComposerMode.values.firstWhere(
+      (mode) => mode.name == value,
+      orElse: () => ReplyComposerMode.auto,
     );
   }
 }
@@ -187,6 +208,9 @@ class AppPreferences {
   /// AI 助手左滑入口（PageView 模式）
   final bool aiSwipeEntry;
 
+  /// 话题底栏随滚动自动隐藏（下滑收起、上滑出现）；关闭则常驻
+  final bool topicBarAutoHide;
+
   /// 富文本编辑器(实验性,自研 WYSIWYG composer)
   final bool useRichComposer;
 
@@ -207,8 +231,10 @@ class AppPreferences {
   /// 发帖前 AI 审核使用的模型 key（providerId:modelId）
   final String? aiPostReviewModelKey;
 
-  /// AI 翻译功能开关。关闭时帖子菜单不显示翻译入口。
+  /// 翻译功能开关。关闭时帖子菜单不显示翻译入口。
   final bool aiTranslationEnabled;
+
+  final TranslationEngine translationEngine;
 
   /// AI 翻译目标语言。null 表示跟随应用语言。
   final String? aiTranslationTargetLanguage;
@@ -255,6 +281,9 @@ class AppPreferences {
 
   /// 书签页默认打开方式（桌面端与手机端均生效）
   final BookmarksOpenMode bookmarksOpenMode;
+
+  /// 话题页回复入口打开哪种编辑器
+  final ReplyComposerMode replyComposerMode;
 
   /// 强制关闭分片上传，改用普通上传。
   final bool forceDisableMultipartUpload;
@@ -329,6 +358,9 @@ class AppPreferences {
   /// 表情风格:[EmojiHandler.followSite] 或 [EmojiHandler.selectableSets] 之一
   final String emojiStyle;
 
+  /// 看图页免点按钮直接划选文字（桌面端静默识别后左键拖选，移动端长按文字直达）
+  final bool imageDirectTextSelect;
+
   AppPreferences({
     required this.autoPanguSpacing,
     required this.displayPanguSpacing,
@@ -356,12 +388,14 @@ class AppPreferences {
     required this.autoCfChallenge,
     required this.expandRelatedLinks,
     required this.aiSwipeEntry,
+    this.topicBarAutoHide = true,
     this.useRichComposer = false,
     this.composerEnterSoftBreak = true,
     this.composerLiveRender = false,
     this.aiPostReviewEnabled = false,
     this.aiPostReviewModelKey,
     this.aiTranslationEnabled = false,
+    this.translationEngine = TranslationEngine.google,
     this.aiTranslationTargetLanguage,
     this.aiTranslationModelKey,
     this.hcaptchaCreateEndpoint,
@@ -376,6 +410,7 @@ class AppPreferences {
     this.defaultNestedView = false,
     this.nestedLineStyle = NestedLineStyle.auto,
     this.bookmarksOpenMode = BookmarksOpenMode.defaultRoute,
+    this.replyComposerMode = ReplyComposerMode.auto,
     this.forceDisableMultipartUpload = false,
     required this.maxConcurrent,
     required this.maxPerWindow,
@@ -400,6 +435,7 @@ class AppPreferences {
     this.vscodeBodyStyle = VscodeBodyStyle.compact,
     this.vscodeCodeLanguage = VscodeCodeLanguage.java,
     this.emojiStyle = EmojiHandler.defaultPreference,
+    this.imageDirectTextSelect = true,
   });
 
   AppPreferences copyWith({
@@ -429,12 +465,14 @@ class AppPreferences {
     bool? autoCfChallenge,
     bool? expandRelatedLinks,
     bool? aiSwipeEntry,
+    bool? topicBarAutoHide,
     bool? useRichComposer,
     bool? composerEnterSoftBreak,
     bool? composerLiveRender,
     bool? aiPostReviewEnabled,
     Object? aiPostReviewModelKey = _unset,
     bool? aiTranslationEnabled,
+    TranslationEngine? translationEngine,
     Object? aiTranslationTargetLanguage = _unset,
     Object? aiTranslationModelKey = _unset,
     Object? hcaptchaCreateEndpoint = _unset,
@@ -449,6 +487,7 @@ class AppPreferences {
     bool? defaultNestedView,
     NestedLineStyle? nestedLineStyle,
     BookmarksOpenMode? bookmarksOpenMode,
+    ReplyComposerMode? replyComposerMode,
     bool? forceDisableMultipartUpload,
     int? maxConcurrent,
     int? maxPerWindow,
@@ -473,6 +512,7 @@ class AppPreferences {
     VscodeBodyStyle? vscodeBodyStyle,
     VscodeCodeLanguage? vscodeCodeLanguage,
     String? emojiStyle,
+    bool? imageDirectTextSelect,
   }) {
     return AppPreferences(
       autoPanguSpacing: autoPanguSpacing ?? this.autoPanguSpacing,
@@ -504,6 +544,7 @@ class AppPreferences {
       autoCfChallenge: autoCfChallenge ?? this.autoCfChallenge,
       expandRelatedLinks: expandRelatedLinks ?? this.expandRelatedLinks,
       aiSwipeEntry: aiSwipeEntry ?? this.aiSwipeEntry,
+      topicBarAutoHide: topicBarAutoHide ?? this.topicBarAutoHide,
       useRichComposer: useRichComposer ?? this.useRichComposer,
       composerEnterSoftBreak:
           composerEnterSoftBreak ?? this.composerEnterSoftBreak,
@@ -513,6 +554,7 @@ class AppPreferences {
           ? this.aiPostReviewModelKey
           : aiPostReviewModelKey as String?,
       aiTranslationEnabled: aiTranslationEnabled ?? this.aiTranslationEnabled,
+      translationEngine: translationEngine ?? this.translationEngine,
       aiTranslationTargetLanguage:
           identical(aiTranslationTargetLanguage, _unset)
           ? this.aiTranslationTargetLanguage
@@ -538,6 +580,7 @@ class AppPreferences {
       defaultNestedView: defaultNestedView ?? this.defaultNestedView,
       nestedLineStyle: nestedLineStyle ?? this.nestedLineStyle,
       bookmarksOpenMode: bookmarksOpenMode ?? this.bookmarksOpenMode,
+      replyComposerMode: replyComposerMode ?? this.replyComposerMode,
       forceDisableMultipartUpload:
           forceDisableMultipartUpload ?? this.forceDisableMultipartUpload,
       maxConcurrent: maxConcurrent ?? this.maxConcurrent,
@@ -573,6 +616,8 @@ class AppPreferences {
       vscodeBodyStyle: vscodeBodyStyle ?? this.vscodeBodyStyle,
       vscodeCodeLanguage: vscodeCodeLanguage ?? this.vscodeCodeLanguage,
       emojiStyle: emojiStyle ?? this.emojiStyle,
+      imageDirectTextSelect:
+          imageDirectTextSelect ?? this.imageDirectTextSelect,
     );
   }
 }
@@ -612,6 +657,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _autoCfChallengeKey = 'pref_auto_cf_challenge';
   static const String _expandRelatedLinksKey = 'pref_expand_related_links';
   static const String _aiSwipeEntryKey = 'pref_ai_swipe_entry';
+  static const String _topicBarAutoHideKey = 'pref_topic_bar_auto_hide';
   static const String _useRichComposerKey = 'pref_use_rich_composer';
   static const String _composerEnterSoftBreakKey =
       'pref_composer_enter_soft_break';
@@ -619,6 +665,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _aiPostReviewEnabledKey = 'pref_ai_post_review_enabled';
   static const String _aiPostReviewModelPrefKey = 'pref_ai_post_review_model';
   static const String _aiTranslationEnabledKey = 'pref_ai_translation_enabled';
+  static const String _translationEngineKey = 'pref_translation_engine';
   static const String _aiTranslationTargetLanguageKey =
       'pref_ai_translation_target_language';
   static const String _aiTranslationModelPrefKey = 'pref_ai_translation_model';
@@ -644,6 +691,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     'pref_bottom_nav_floating_blur',
   ];
   static const String _bookmarksOpenModeKey = 'pref_bookmarks_open_mode';
+  static const String _replyComposerModeKey = 'pref_reply_composer_mode';
   static const String _maxConcurrentKey = 'pref_max_concurrent';
   static const String _maxPerWindowKey = 'pref_max_per_window';
   static const String _windowSecondsKey = 'pref_window_seconds';
@@ -676,6 +724,8 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _vscodeBodyStyleKey = 'pref_vscode_body_style';
   static const String _vscodeCodeLanguageKey = 'pref_vscode_code_language';
   static const String _emojiStyleKey = 'pref_emoji_style';
+  static const String _imageDirectTextSelectKey =
+      'pref_image_direct_text_select';
 
   PreferencesNotifier(this._prefs)
     : super(
@@ -714,6 +764,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           autoCfChallenge: _prefs.getBool(_autoCfChallengeKey) ?? true,
           expandRelatedLinks: _prefs.getBool(_expandRelatedLinksKey) ?? false,
           aiSwipeEntry: _prefs.getBool(_aiSwipeEntryKey) ?? false,
+          topicBarAutoHide: _prefs.getBool(_topicBarAutoHideKey) ?? true,
           useRichComposer: _prefs.getBool(_useRichComposerKey) ?? false,
           composerEnterSoftBreak:
               _prefs.getBool(_composerEnterSoftBreakKey) ?? true,
@@ -722,6 +773,14 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           aiPostReviewModelKey: _prefs.getString(_aiPostReviewModelPrefKey),
           aiTranslationEnabled:
               _prefs.getBool(_aiTranslationEnabledKey) ?? false,
+          translationEngine:
+              TranslationEngine.tryParse(
+                _prefs.getString(_translationEngineKey),
+              ) ??
+              ((_prefs.getBool(_aiTranslationEnabledKey) ?? false) ||
+                      _prefs.getString(_aiTranslationModelPrefKey) != null
+                  ? TranslationEngine.ai
+                  : TranslationEngine.google),
           aiTranslationTargetLanguage: _prefs.getString(
             _aiTranslationTargetLanguageKey,
           ),
@@ -741,6 +800,9 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           bookmarksOpenMode: BookmarksOpenMode.fromString(
             _prefs.getString(_bookmarksOpenModeKey),
           ),
+          replyComposerMode: ReplyComposerMode.fromString(
+            _prefs.getString(_replyComposerModeKey),
+          ),
           forceDisableMultipartUpload: UploadSettings.forceDisabled(_prefs),
           maxConcurrent: _prefs.getInt(_maxConcurrentKey) ?? 3,
           maxPerWindow: _prefs.getInt(_maxPerWindowKey) ?? 6,
@@ -753,9 +815,10 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
             _prefs.getString(_bottomDoubleTapActionKey),
             fallback: NavTapAction.refresh,
           ),
-          bottomNavIds:
-              _prefs.getStringList(_bottomNavIdsKey) ??
-              const [NavEntryIds.home, NavEntryIds.profile],
+          bottomNavIds: NavEntryIds.migrateLegacyIds(
+            _prefs.getStringList(_bottomNavIdsKey) ??
+                const [NavEntryIds.home, NavEntryIds.profile],
+          ),
           bottomNavLabelless: _prefs.getBool(_bottomNavLabellessKey) ?? false,
           bottomNavFloating: _prefs.getBool(_bottomNavFloatingKey) ?? false,
           // 新全局策略默认自动开启；不继承废弃的底栏局部开关。
@@ -804,8 +867,14 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           emojiStyle:
               _prefs.getString(_emojiStyleKey) ??
               EmojiHandler.defaultPreference,
+          imageDirectTextSelect:
+              _prefs.getBool(_imageDirectTextSelectKey) ?? true,
         ),
       ) {
+    // 首次迁移即固定服务，避免新用户开启翻译后被识别成旧版 AI 用户。
+    if (!_prefs.containsKey(_translationEngineKey)) {
+      _prefs.setString(_translationEngineKey, state.translationEngine.name);
+    }
     for (final key in _retiredKeys) {
       if (_prefs.containsKey(key)) unawaited(_prefs.remove(key));
     }
@@ -1003,6 +1072,11 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     await _prefs.setBool(_aiSwipeEntryKey, enabled);
   }
 
+  Future<void> setTopicBarAutoHide(bool enabled) async {
+    state = state.copyWith(topicBarAutoHide: enabled);
+    await _prefs.setBool(_topicBarAutoHideKey, enabled);
+  }
+
   Future<void> setUseRichComposer(bool enabled) async {
     state = state.copyWith(useRichComposer: enabled);
     await _prefs.setBool(_useRichComposerKey, enabled);
@@ -1036,6 +1110,11 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     if (state.aiTranslationEnabled == enabled) return;
     state = state.copyWith(aiTranslationEnabled: enabled);
     await _prefs.setBool(_aiTranslationEnabledKey, enabled);
+  }
+
+  Future<void> setTranslationEngine(TranslationEngine engine) async {
+    state = state.copyWith(translationEngine: engine);
+    await _prefs.setString(_translationEngineKey, engine.name);
   }
 
   Future<void> setAiTranslationTargetLanguage(String? language) async {
@@ -1109,6 +1188,13 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     await _prefs.setString(_emojiStyleKey, EmojiHandler.preference);
   }
 
+  /// 看图页免点按钮直接划选文字开关
+  Future<void> setImageDirectTextSelect(bool enabled) async {
+    if (state.imageDirectTextSelect == enabled) return;
+    state = state.copyWith(imageDirectTextSelect: enabled);
+    await _prefs.setBool(_imageDirectTextSelectKey, enabled);
+  }
+
   Future<void> setShowSignatures(bool enabled) async {
     state = state.copyWith(showSignatures: enabled);
     await _prefs.setBool(_showSignaturesKey, enabled);
@@ -1134,6 +1220,11 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   Future<void> setBookmarksOpenMode(BookmarksOpenMode mode) async {
     state = state.copyWith(bookmarksOpenMode: mode);
     await _prefs.setString(_bookmarksOpenModeKey, mode.name);
+  }
+
+  Future<void> setReplyComposerMode(ReplyComposerMode mode) async {
+    state = state.copyWith(replyComposerMode: mode);
+    await _prefs.setString(_replyComposerModeKey, mode.name);
   }
 
   Future<void> setForceDisableMultipartUpload(bool value) async {

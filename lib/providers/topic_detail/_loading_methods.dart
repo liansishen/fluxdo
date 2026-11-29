@@ -8,6 +8,56 @@ part of '../topic_detail_provider.dart';
 /// 应用到**最新**窗口。请求期间落进 state 的新 id、postsCount、点赞、
 /// boost 都不会被请求前的快照盖掉;期间发生过整体重载(纪元变了)则丢弃。
 extension LoadingMethods on TopicDetailNotifier {
+  /// 跳转请求确认成功后才替换窗口，保留请求期间可阅读的原内容。
+  void replaceTopicForJump(TopicDetail detail, {bool clearFilters = false}) {
+    if (clearFilters) _viewMode = TopicViewMode.all;
+    _beginEpoch();
+    state = AsyncValue.data(
+      _withSuggestedCache(
+        detail.copyWith(
+          postStream: PostStreamWindow.fromPostStream(
+            detail.postStream,
+            pinnedFirstPost:
+                _viewMode.restoresFirstPost ? _loadedFirstPost : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 安装跳楼取回的一页。完整帖子流和话题元数据仍以当前详情为准。
+  void replacePostWindow(List<int> postIds, PostStream window) {
+    final current = state.value;
+    if (current == null) return;
+    final stream = current.postStream;
+    final requested = postIds.toSet();
+    final byId = {
+      for (final post in window.posts)
+        if (requested.contains(post.id)) post.id: post,
+      for (final post in stream.posts)
+        if (requested.contains(post.id)) post.id: post,
+    };
+    final posts = [for (final id in stream.stream) ?byId[id]];
+    _beginEpoch();
+    state = AsyncValue.data(
+      _withSuggestedCache(
+        current.copyWith(
+          postStream: PostStreamWindow.fromPostStream(
+            PostStream(
+              posts: posts,
+              stream: stream.stream,
+              gaps: stream.gaps,
+            ),
+          ),
+          suggestedTopics:
+              window.suggestedTopics.isEmpty ? null : window.suggestedTopics,
+          relatedTopics:
+              window.relatedTopics.isEmpty ? null : window.relatedTopics,
+        ),
+      ),
+    );
+  }
+
   /// 加载更早的帖子（向上滚动）
   Future<void> loadPrevious() async {
     if (_isLoadPreviousFailed) return; // 失败后需手动重试
@@ -233,7 +283,7 @@ extension LoadingMethods on TopicDetailNotifier {
 
   /// 整体重载帖子流,开新纪元。[keepVisible] 为 true 时保留旧列表可见
   /// (下拉刷新),否则先进入加载态(跳楼层/切换视图)。
-  Future<void> _reload(
+  Future<bool> _reload(
     TopicViewMode mode, {
     int? postNumber,
     bool keepVisible = false,
@@ -254,11 +304,12 @@ extension LoadingMethods on TopicDetailNotifier {
       () => _fetchDetail(mode, postNumber: postNumber, firstPost: firstPost),
     );
     // 期间又开始了别的整体重载(如刷新在途时切换视图):以后发起的为准
-    if (!ref.mounted || epoch != _epoch) return;
+    if (!ref.mounted || epoch != _epoch) return false;
     // 落地时再开一个纪元:刷新在途时旧列表仍可见,期间若有单帖更新把
     // state 翻回 AsyncData,用户还能基于旧窗口翻页 —— 那一页不能拼进新窗口
     _beginEpoch();
     state = result;
+    return true;
   }
 
   /// 使用新的起始帖子号重新加载数据(保持当前视图模式)
@@ -269,10 +320,10 @@ extension LoadingMethods on TopicDetailNotifier {
   ///
   /// 分页不再发射 AsyncLoading,这里的 isLoading 只挡得住并发的整体重载;
   /// 与在途翻页的并发靠纪元:刷新开新纪元,旧翻页结果返回时直接丢弃。
-  Future<void> refreshWithPostNumber(int postNumber) async {
-    if (state.isLoading) return;
+  Future<bool> refreshWithPostNumber(int postNumber) async {
+    if (state.isLoading) return false;
     final mode = _viewMode;
-    await _reload(
+    return await _reload(
       mode,
       // 过滤视图从头重载
       postNumber: mode.refreshesNearAnchor ? postNumber : null,

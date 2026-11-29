@@ -171,8 +171,26 @@
   "table_row_target": "第 {number} 行",
   "table_column_target": "第 {number} 列",
   "table_format_unavailable": "暂不支持单元格文本格式",
-  "@table_row_target": {"placeholders": {"number": {"type": "int"}}},
-  "@table_column_target": {"placeholders": {"number": {"type": "int"}}},
+  "@table_row_target": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "@table_column_target": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "hashtag_typeCategory": "分类",
-  "hashtag_typeTag": "标签"
+  "hashtag_typeTag": "标签",
+  "editor_aiContent": "AI 内容",
+  "editor_aiCode": "AI 代码块",
+  "editor_aiQuote": "AI 引用",
+  "editor_aiDetails": "AI 折叠详情",
+  "editor_aiDescription": "此内容部分或全部由 AI 生成。",
+  "editor_aiDetailsTitle": "折叠详情"
 }

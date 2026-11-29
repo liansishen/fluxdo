@@ -134,9 +134,21 @@
   "topic_generatingSummary": "Generating summary...",
   "topic_jump": "Jump",
   "topic_jumpRange": "Post range: 1–{max} (optional : prefix)",
-  "@topic_jumpRange": {"placeholders": {"max": {"type": "int"}}},
+  "@topic_jumpRange": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
   "topic_jumpTarget": "Go to post {number}",
-  "@topic_jumpTarget": {"placeholders": {"number": {"type": "int"}}},
+  "@topic_jumpTarget": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "topic_jumpInvalid": "Enter a valid positive post number",
   "topic_jumpKeyboardHint": "Enter to jump · Esc to close",
   "topic_lastReply": "Last reply ",
@@ -183,7 +195,7 @@
   "topic_keywordFilter_hiddenCount": "{count} topics hidden",
   "topic_keywordFilter_manage": "Manage",
   "topic_cardNewReplies": "{count} new",
-  "topicDetail_likesLabel": "likes",
+  "topicDetail_likesLabel": "Likes",
   "topicDetail_writeReply": "Write a reply…",
   "topicDetail_likeTopic": "Like this topic",
   "topicDetail_bookmarkTopic": "Bookmark",
@@ -194,5 +206,127 @@
   "topic_vscodeTopicInfo": "Topic info",
   "topic_vscodeLocating": "Locating…",
   "topic_vscodeReadingProgress": "Reading #{number} · {current} / {total}",
-  "@topic_vscodeReadingProgress": {"placeholders": {"number": {"type": "int"}, "current": {"type": "int"}, "total": {"type": "int"}}}
+  "@topic_vscodeReadingProgress": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "topicDetail_slowModeNotice": "Please wait {duration} between posts in this topic.",
+  "topicDetail_autoDeleteRepliesNotice": "Replies to this topic are automatically deleted after {duration}.",
+  "topicDetail_noticeDays": "{count, plural, one {1 day} other {{count} days}}",
+  "topicDetail_noticeHours": "{count, plural, one {1 hour} other {{count} hours}}",
+  "topicDetail_noticeMinutes": "{count, plural, one {1 minute} other {{count} minutes}}",
+  "topicDetail_noticeSeconds": "{count, plural, one {1 second} other {{count} seconds}}",
+  "topicDetail_autoCloseNotice": "This topic will automatically close in {duration}.",
+  "topicDetail_autoOpenNotice": "This topic will automatically open in {duration}.",
+  "topicDetail_autoDeleteNotice": "This topic will automatically be deleted in {duration}.",
+  "topicDetail_autoBumpNotice": "This topic will automatically be bumped in {duration}.",
+  "topicDetail_autoPublishNotice": "This topic will be published to its destination category in {duration}.",
+  "topicDetail_autoPublishToCategoryNotice": "This topic will be published to “{category}” in {duration}.",
+  "topicDetail_closeAfterLastPostNotice": "This topic will automatically close {duration} after the last reply.",
+  "topicDetail_deleteAfterLastPostNotice": "This topic will automatically be deleted {duration} after the last reply.",
+  "topicDetail_lessThanMinute": "less than a minute",
+  "topicDetail_queuedPostsNotice": "{count, plural, one {This topic has 1 reply awaiting approval.} other {This topic has {count} replies awaiting approval.}}",
+  "topicDetail_archivedNotice": "This topic is archived and its content can no longer be changed.",
+  "topicDetail_unlistedNotice": "This topic is unlisted and can be accessed via a direct link.",
+  "topicDetail_officialWarningNotice": "This is an official warning message.",
+  "topicDetail_visibilityFlagged": "Automatically unlisted after reaching the flag threshold.",
+  "topicDetail_visibilityAuthor": "The last visibility change was triggered by the author unhiding the post.",
+  "topicDetail_visibilityEmbedded": "The last visibility change was triggered by an embedded topic.",
+  "topicDetail_visibilityStaff": "Manually unlisted by an administrator or moderator.",
+  "topicDetail_visibilityRelisted": "The last visibility change was triggered by an administrator or moderator relisting the topic.",
+  "topicDetail_visibilityBulk": "Visibility changed through a bulk action.",
+  "topicDetail_participantCount": "{count, plural, one {1 participant} other {{count} participants}}",
+  "topicDetail_totalLikes": "{count, plural, one {1 like} other {{count} likes}}",
+  "topicDetail_readMinutes": "About {count} min to read",
+  "topicDetail_linkCount": "{count, plural, one {1 link} other {{count} links}}",
+  "topicDetail_linkClicks": "{count, plural, one {1 click} other {{count} clicks}}",
+  "topicDetail_participantsLabel": "Participants",
+  "topicDetail_readMinutesLabel": "min read",
+  "topicDetail_linksLabel": "Links",
+  "topicDetail_mostLikedReplies": "Most liked replies",
+  "topicDetail_noLikedReplies": "No replies have been liked yet",
+  "topicDetail_postUnit": "{count, plural, one {post} other {posts}}",
+  "topicDetail_viewStatsTitle": "Views",
+  "topicDetail_totalViewsLabel": "Total views",
+  "topicDetail_dailyViews": "{count, plural, one {1 view} other {{count} views}}",
+  "topicDetail_viewsTodaySoFar": "Today · in progress",
+  "topicDetail_viewExplainer": "One view per unique visitor every 8 hours",
+  "topicDetail_readerMode": "Reader mode",
+  "reader_estimatedMinutes": "~{minutes} min read",
+  "@reader_estimatedMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "reader_toc": "Contents",
+  "reader_typesetting": "Appearance",
+  "reader_emptyToc": "No headings found",
+  "reader_backToDiscussion": "Back to discussion",
+  "reader_backToDiscussionCount": "Back to discussion ({count} replies)",
+  "@reader_backToDiscussionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reader_endOfMainPost": "End of post",
+  "reader_fontSize": "Font size",
+  "reader_lineSpacing": "Line spacing",
+  "reader_spacingCompact": "Compact",
+  "reader_spacingNormal": "Standard",
+  "reader_spacingRelaxed": "Relaxed",
+  "reader_fontWeight": "Weight",
+  "reader_weightNormal": "Regular",
+  "reader_weightMedium": "Medium",
+  "reader_weightSemiBold": "Semibold",
+  "reader_fontFamily": "Typeface",
+  "reader_fontFollowTheme": "Follow Theme",
+  "reader_fontMiSans": "MiSans",
+  "reader_fontSerif": "Serif",
+  "reader_paperBackground": "Paper",
+  "reader_paperDefault": "Default",
+  "reader_paperWarm": "Warm paper",
+  "reader_paperGreen": "Soft green",
+  "reader_paperDarkHint": "Follows the active dark theme in dark mode",
+  "reader_resetTypesetting": "Reset",
+  "topicDetail_barGestureHint": "Drag to navigate. Slide up to fine-tune long topics. Hold for shortcuts.",
+  "topicDetail_clearReturnHistory": "Clear return history",
+  "topicDetail_quickReplyCollapse": "Collapse",
+  "topicDetail_quickReplyEmoji": "Emoji",
+  "topicDetail_quickReplyExpand": "Open full editor",
+  "topicDetail_quickReplyFormattingHint": "This contains formatting — open the full editor to see it properly",
+  "topicDetail_quickReplyKeyboard": "Keyboard",
+  "topicDetail_quickReplyReplyingTo": "Replying to #{postNumber} · {username}",
+  "topicDetail_quickReplySwitchTitle": "Switch reply target",
+  "topicDetail_quickReplySwitchBody": "Your current reply hasn't been sent yet. What would you like to do?",
+  "topicDetail_quickReplyKeepContent": "Keep text, reply to this post instead",
+  "topicDetail_quickReplySaveAndNew": "Save as draft and start a new reply",
+  "topicDetail_replyEntryClosed": "This topic is closed",
+  "topicDetail_replyEntryHint": "Write a reply…",
+  "topicDetail_replyEntryLogin": "Log in to join the discussion",
+  "topicDetail_replyEntryNoPermission": "You can't reply to this topic",
+  "topicDetail_replyEntryPrivateHint": "Reply to message…",
+  "topicDetail_returnToPost": "Back to #{number}",
+  "topicDetail_returnPostUnavailable": "The original post is unavailable. Moved to a nearby post.",
+  "topic_scrubLiftHint": "Slide up for finer control",
+  "topic_scrubNearby": "Nearby",
+  "topic_scrubSingle": "Post by post",
+  "topic_scrubStepHint": "One tick per post",
+  "topic_scrubWhole": "Whole topic",
+  "topic_timelineFineHint": "Move your finger away from the track while dragging for finer control",
+  "topic_timelineLastRead": "Last read",
+  "topic_timelineLatest": "Latest",
+  "topic_timelineTop": "Top"
 }

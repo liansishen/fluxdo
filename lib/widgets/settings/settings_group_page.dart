@@ -25,6 +25,9 @@ class SettingsGroupPage extends ConsumerStatefulWidget {
   /// 内容最大宽度。为 null 时铺满页面。
   final double? maxContentWidth;
 
+  /// 嵌入已有表单外壳，沿用分组、搜索定位和设置项渲染。
+  final bool embedded;
+
   const SettingsGroupPage({
     super.key,
     required this.title,
@@ -32,6 +35,7 @@ class SettingsGroupPage extends ConsumerStatefulWidget {
     this.highlightId,
     this.actions,
     this.maxContentWidth,
+    this.embedded = false,
   });
 
   @override
@@ -82,17 +86,19 @@ class _SettingsGroupPageState extends ConsumerState<SettingsGroupPage> {
       children: _buildGroups(theme, groups),
     );
 
+    final body = widget.maxContentWidth == null
+        ? listView
+        : Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: widget.maxContentWidth!),
+              child: listView,
+            ),
+          );
+    if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title), actions: widget.actions),
-      body: widget.maxContentWidth == null
-          ? listView
-          : Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: widget.maxContentWidth!),
-                child: listView,
-              ),
-            ),
+      body: body,
     );
   }
 

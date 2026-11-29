@@ -26,6 +26,7 @@ import '../utils/url_helper.dart';
 import '../services/app_error_handler.dart';
 import '../utils/share_utils.dart';
 import '../providers/preferences_provider.dart';
+import '../providers/message_bus/session_channel_providers.dart';
 import '../providers/selected_topic_provider.dart';
 import '../models/shortcut_binding.dart';
 import '../providers/shortcut_provider.dart';
@@ -55,6 +56,7 @@ import '../models/badge.dart' as badge_model;
 import 'topic_detail_page/topic_detail_page.dart';
 import 'search_page.dart';
 import 'follow_list_page.dart';
+import '../providers/following_feed_provider.dart';
 import 'image_viewer_page.dart';
 import 'badge_page.dart';
 import 'chat/channel/chat_channel_page.dart';
@@ -408,6 +410,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
       } else {
         await service.followUser(_user!.username);
       }
+      ref.invalidate(followingFeedProvider);
 
       if (mounted) {
         setState(() {
@@ -857,7 +860,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
 
   /// 用户动作分页助手
   static final _actionsPaginationHelper = PaginationHelpers.forList<UserAction>(
-    keyExtractor: (a) => '${a.topicId}_${a.postNumber}_${a.actionType}',
+    keyExtractor: (a) => a.dedupeKey,
     expectedPageSize: 30,
   );
 
@@ -1231,6 +1234,9 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final currentUser = ref.watch(currentUserProvider).value;
+    if (_user != null && _user!.id == currentUser?.id) {
+      _user = _user!.copyWith(identity: currentUser);
+    }
     // 话题卡自定义样式:改设置触发 rebuild(投票 tab 的话题卡直读全局快照)
     ref.watch(preferencesProvider.select((p) => p.topicCardStyle));
 
@@ -1511,9 +1517,15 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
                                 ),
                               ),
                             ),
-                            if (_user?.status != null) ...[
+                            if (ref.watch(
+                                  userStatusForProvider((
+                                    userId: _user?.id,
+                                    initial: _user?.status,
+                                  )),
+                                )
+                                case final userStatus?) ...[
                               const SizedBox(width: 8),
-                              _buildStatusEmoji(_user!.status!),
+                              _buildStatusEmoji(userStatus),
                             ],
                           ],
                         ),
@@ -2369,11 +2381,17 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage>
                           ),
                         ),
                       ),
-                      if (_user?.status != null) ...[
+                      if (ref.watch(
+                            userStatusForProvider((
+                              userId: _user?.id,
+                              initial: _user?.status,
+                            )),
+                          )
+                          case final userStatus?) ...[
                         const SizedBox(width: 8),
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
-                          child: _buildStatusEmoji(_user!.status!),
+                          child: _buildStatusEmoji(userStatus),
                         ),
                       ],
                     ],

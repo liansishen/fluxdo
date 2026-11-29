@@ -19,4 +19,17 @@ class ColorUtils {
     }
     return color;
   }
+
+  /// 解析 Discourse 下发的 6 位十六进制色（可带 `#`），无效返回 null。
+  static Color? parseHex(String? hex) {
+    if (hex == null) return null;
+    final clean = hex.startsWith('#') ? hex.substring(1) : hex;
+    if (clean.length != 6) return null;
+    final value = int.tryParse(clean, radix: 16);
+    return value == null ? null : Color(0xFF000000 | value);
+  }
+
+  /// 分类色在当前主题下的显示色：解析 [hex]（无效取 [fallback]，缺省灰色）并做可读性调整。
+  static Color category(String? hex, ThemeData theme, {Color? fallback}) =>
+      readableOn(parseHex(hex) ?? fallback ?? Colors.grey, theme.brightness);
 }

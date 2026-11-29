@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/l10n/s.dart';
 import 'package:fluxdo/models/topic.dart';
 import 'package:fluxdo/pages/topic_detail_page/widgets/topic_detail_overlay.dart';
-import 'package:fluxdo/pages/topic_detail_page/widgets/topic_bottom_bar.dart';
+import 'package:fluxdo/pages/topic_detail_page/widgets/topic_legacy_toolbar.dart';
 import 'package:fluxdo/widgets/post/post_item/widgets/post_segment_frame.dart';
 import 'package:fluxdo/widgets/post/post_item/widgets/vscode_post_source.dart';
 import 'package:fluxdo/providers/theme_provider.dart';
@@ -108,7 +108,7 @@ void main() {
                         title: '非常长的话题标题' * 20,
                         onClose: () {},
                         actions: [
-                          TopicBottomBar(
+                          TopicLegacyToolbar(
                             onScrollToTop: () {},
                             onShare: () {},
                             onOpenInBrowser: () {},
@@ -147,7 +147,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       final tools = find.descendant(
-        of: find.byType(TopicBottomBar),
+        of: find.byType(TopicLegacyToolbar),
         matching: find.byType(IconButton),
       );
       expect(tools, findsNWidgets(4));

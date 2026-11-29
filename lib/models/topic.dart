@@ -8,6 +8,7 @@ import '../utils/url_helper.dart';
 import '../utils/bookmark_name_utils.dart';
 import 'pending_post.dart';
 import 'user.dart';
+import 'topic_timeline_lookup.dart';
 
 /// 标签模型
 class Tag {
@@ -213,6 +214,7 @@ class TopicUser {
   final String? name;
   final String avatarTemplate;
   final String? animatedAvatar;
+  final int postCount;
 
   TopicUser({
     required this.id,
@@ -220,6 +222,7 @@ class TopicUser {
     this.name,
     required this.avatarTemplate,
     this.animatedAvatar,
+    this.postCount = 0,
   });
 
   /// 显示名:优先昵称,空则回退 username
@@ -235,6 +238,7 @@ class TopicUser {
       name: json['name'] as String?,
       avatarTemplate: json['avatar_template'] as String? ?? '',
       animatedAvatar: json['animated_avatar'] as String?,
+      postCount: json['post_count'] as int? ?? 0,
     );
   }
 
@@ -1824,6 +1828,86 @@ class AcceptedAnswer {
   }
 }
 
+/// 话题定时任务，时长单位与 Discourse 的 duration_minutes 保持一致。
+class TopicTimer {
+  final String statusType;
+  final num durationMinutes;
+  final DateTime? executeAt;
+  final bool basedOnLastPost;
+  final int? categoryId;
+
+  const TopicTimer({
+    required this.statusType,
+    this.durationMinutes = 0,
+    this.executeAt,
+    this.basedOnLastPost = false,
+    this.categoryId,
+  });
+
+  factory TopicTimer.fromJson(Map<String, dynamic> json) => TopicTimer(
+    statusType: json['status_type'] as String? ?? '',
+    durationMinutes: json['duration_minutes'] as num? ?? 0,
+    executeAt: TimeUtils.parseUtcTime(json['execute_at'] as String?),
+    basedOnLastPost: json['based_on_last_post'] == true,
+    categoryId: json['category_id'] as int?,
+  );
+}
+
+/// 话题详情统计区中的链接及点击量。
+class TopicLink {
+  final String url;
+  final String title;
+  final int clicks;
+
+  /// 站内链接（指向本站话题、帖子等）
+  final bool internal;
+
+  /// 指向本站上传的附件
+  final bool attachment;
+
+  /// 链接域名，服务端未下发时从 [url] 解析
+  final String domain;
+
+  const TopicLink({
+    required this.url,
+    this.title = '',
+    this.clicks = 0,
+    this.internal = false,
+    this.attachment = false,
+    this.domain = '',
+  });
+
+  factory TopicLink.fromJson(Map<String, dynamic> json) {
+    final url = json['url'] as String? ?? '';
+    return TopicLink(
+      url: url,
+      title: json['title'] as String? ?? '',
+      clicks: json['clicks'] as int? ?? 0,
+      internal: json['internal'] as bool? ?? false,
+      attachment: json['attachment'] as bool? ?? false,
+      domain: json['domain'] as String? ?? Uri.tryParse(url)?.host ?? '',
+    );
+  }
+}
+
+/// 话题某一天的浏览量（`/t/:id/view-stats.json`）
+class TopicViewStat {
+  /// 服务端按 UTC 日期汇总；这里只用年月日，不代表具体时刻
+  final DateTime day;
+  final int views;
+
+  const TopicViewStat({required this.day, required this.views});
+
+  static TopicViewStat? fromJson(Map<String, dynamic> json) {
+    final day = TimeUtils.parseUtcTime(json['viewed_at'] as String?);
+    if (day == null) return null;
+    return TopicViewStat(
+      day: DateTime(day.year, day.month, day.day),
+      views: (json['views'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// 话题详情模型
 class TopicDetail {
   final int id;
@@ -1841,7 +1925,22 @@ class TopicDetail {
   final DateTime? lastPostedAt; // 最后一帖时间(墨笺时间轴底端)
   final bool visible;
   final int? lastReadPostNumber; // 最后阅读的帖子编号（从 API 获取）
+
+  /// 最后阅读的帖子 id，用于在 stream 中定位上次阅读位置（未登录时为 null）
+  final int? lastReadPostId;
+
+  /// stream 位置 → 日期的稀疏查找表，进度与时间线据此显示任意位置的日期
+  final TopicTimelineLookup timelineLookup;
   final int highestPostNumber; // 最高帖子编号（含小动作楼层，标记未读回退用）
+  final int slowModeSeconds;
+  final TopicTimer? topicTimer;
+  final int visibilityReasonId;
+  final bool isWarning;
+  final int queuedPostsCount;
+  final int wordCount;
+  final int participantCount;
+  final List<TopicUser> participants;
+  final List<TopicLink> links;
 
   // 投票相关字段
   final bool canVote; // 是否可以投票
@@ -1876,6 +1975,10 @@ class TopicDetail {
 
   // 话题权限（来自 details）
   final bool canEdit; // 是否可以编辑话题元数据（标题、分类、标签）
+
+  /// 当前用户能否在本话题发帖回复（details.can_create_post）。
+  /// 话题关闭、归档或权限不足时为 false；管理员在关闭话题里仍为 true。
+  final bool canCreatePost;
 
   /// 该私信是否已被当前用户归档（顶层 `message_archived`，非 details；
   /// 服务端只在私信下发，见 TopicViewSerializer#include_message_archived?）。
@@ -1960,7 +2063,18 @@ class TopicDetail {
     this.lastPostedAt,
     this.visible = true,
     this.lastReadPostNumber,
+    this.lastReadPostId,
+    this.timelineLookup = TopicTimelineLookup.empty,
     this.highestPostNumber = 0,
+    this.slowModeSeconds = 0,
+    this.topicTimer,
+    this.visibilityReasonId = 99,
+    this.isWarning = false,
+    this.queuedPostsCount = 0,
+    this.wordCount = 0,
+    this.participantCount = 0,
+    this.participants = const [],
+    this.links = const [],
     this.canVote = false,
     this.voteCount = 0,
     this.userVoted = false,
@@ -1977,6 +2091,7 @@ class TopicDetail {
     this.pmWithNonHumanUser = false,
     this.isPostVoting = false,
     this.canEdit = false,
+    this.canCreatePost = true,
     this.messageArchived = false,
     this.allowedUsers = const [],
     this.allowedGroups = const [],
@@ -2159,7 +2274,32 @@ class TopicDetail {
       lastPostedAt: TimeUtils.parseUtcTime(json['last_posted_at'] as String?),
       visible: json['visible'] as bool? ?? true,
       lastReadPostNumber: json['last_read_post_number'] as int?,
+      lastReadPostId: json['last_read_post_id'] as int?,
+      // 位于话题 JSON 顶层（PostStreamSerializerMixin 混入话题视图），
+      // 不在 post_stream 内
+      timelineLookup: TopicTimelineLookup.fromJson(
+        json['timeline_lookup'],
+        DateTime.now(),
+      ),
       highestPostNumber: json['highest_post_number'] as int? ?? 0,
+      slowModeSeconds: json['slow_mode_seconds'] as int? ?? 0,
+      visibilityReasonId: json['visibility_reason_id'] as int? ?? 99,
+      isWarning: json['is_warning'] == true,
+      queuedPostsCount: json['queued_posts_count'] as int? ?? 0,
+      wordCount: json['word_count'] as int? ?? 0,
+      participantCount: json['participant_count'] as int? ?? 0,
+      participants: (details['participants'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(TopicUser.fromJson)
+          .toList(growable: false),
+      links: (details['links'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(TopicLink.fromJson)
+          .where((link) => link.url.isNotEmpty)
+          .toList(growable: false),
+      topicTimer: json['topic_timer'] is Map<String, dynamic>
+          ? TopicTimer.fromJson(json['topic_timer'] as Map<String, dynamic>)
+          : null,
       canVote: json['can_vote'] as bool? ?? false,
       voteCount: json['vote_count'] as int? ?? 0,
       userVoted: json['user_voted'] as bool? ?? false,
@@ -2183,6 +2323,12 @@ class TopicDetail {
         details['notification_level'] as int?,
       ),
       canEdit: details['can_edit'] as bool? ?? false,
+      // 服务端只在为 true 时下发该键（TopicViewDetailsSerializer 的
+      // include_can_create_post?），缺省即无权回复；整个 details 缺失时
+      // 无从判断，按可回复处理，由发帖接口兜底报错
+      canCreatePost: detailsJson is Map
+          ? details['can_create_post'] == true
+          : true,
       messageArchived: json['message_archived'] as bool? ?? false,
       allowedUsers: (details['allowed_users'] as List<dynamic>? ?? const [])
           .whereType<Map>()
@@ -2294,7 +2440,19 @@ class TopicDetail {
     DateTime? lastPostedAt,
     bool? visible,
     int? lastReadPostNumber,
+    int? lastReadPostId,
+    TopicTimelineLookup? timelineLookup,
     int? highestPostNumber,
+    int? slowModeSeconds,
+    TopicTimer? topicTimer,
+    bool clearTopicTimer = false,
+    int? visibilityReasonId,
+    bool? isWarning,
+    int? queuedPostsCount,
+    int? wordCount,
+    int? participantCount,
+    List<TopicUser>? participants,
+    List<TopicLink>? links,
     bool? canVote,
     int? voteCount,
     bool? userVoted,
@@ -2311,6 +2469,7 @@ class TopicDetail {
     bool? pmWithNonHumanUser,
     bool? isPostVoting,
     bool? canEdit,
+    bool? canCreatePost,
     bool? messageArchived,
     List<TopicUser>? allowedUsers,
     List<TopicGroup>? allowedGroups,
@@ -2346,7 +2505,18 @@ class TopicDetail {
       lastPostedAt: lastPostedAt ?? this.lastPostedAt,
       visible: visible ?? this.visible,
       lastReadPostNumber: lastReadPostNumber ?? this.lastReadPostNumber,
+      lastReadPostId: lastReadPostId ?? this.lastReadPostId,
+      timelineLookup: timelineLookup ?? this.timelineLookup,
       highestPostNumber: highestPostNumber ?? this.highestPostNumber,
+      slowModeSeconds: slowModeSeconds ?? this.slowModeSeconds,
+      topicTimer: clearTopicTimer ? null : (topicTimer ?? this.topicTimer),
+      visibilityReasonId: visibilityReasonId ?? this.visibilityReasonId,
+      isWarning: isWarning ?? this.isWarning,
+      queuedPostsCount: queuedPostsCount ?? this.queuedPostsCount,
+      wordCount: wordCount ?? this.wordCount,
+      participantCount: participantCount ?? this.participantCount,
+      participants: participants ?? this.participants,
+      links: links ?? this.links,
       canVote: canVote ?? this.canVote,
       voteCount: voteCount ?? this.voteCount,
       userVoted: userVoted ?? this.userVoted,
@@ -2364,6 +2534,7 @@ class TopicDetail {
       pmWithNonHumanUser: pmWithNonHumanUser ?? this.pmWithNonHumanUser,
       isPostVoting: isPostVoting ?? this.isPostVoting,
       canEdit: canEdit ?? this.canEdit,
+      canCreatePost: canCreatePost ?? this.canCreatePost,
       messageArchived: messageArchived ?? this.messageArchived,
       allowedUsers: allowedUsers ?? this.allowedUsers,
       allowedGroups: allowedGroups ?? this.allowedGroups,

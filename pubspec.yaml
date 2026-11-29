@@ -13,6 +13,7 @@ workspace:
   - packages/common_ui
   - packages/enhanced_cookie_jar
   - packages/extended_image_lite
+  - packages/fluxdo_ocr
   - packages/fluxdo_render
   - packages/m3e_ui
   - packages/pangutext
@@ -27,6 +28,7 @@ dependencies:
   slang: 4.14.0
   slang_flutter: 4.14.0
   collection: ^1.19.1
+  pub_semver: ^2.2.1
   synchronized: ^3.4.0+1
   dio: ^5.11.0
   http: ^1.6.0
@@ -87,6 +89,8 @@ dependencies:
     path: packages/m3e_ui
   paper_shaders:
     path: packages/paper_shaders
+  fluxdo_ocr:
+    path: packages/fluxdo_ocr
   fluxdo_render:
     path: packages/fluxdo_render
   flutter_local_notifications: ^21.0.0
@@ -122,6 +126,7 @@ dependencies:
   connectivity_plus: 7.0.0
   ota_update: ^7.1.0
   app_links: ^7.1.1
+  positioned_sliver_list: ^0.2.5
   chat_bottom_container: ^0.4.0
   # AVIF 解码器(libavif + dav1d)。之前在 v0.2.x 移除,但 native_animated_image
   # 内置的 zenavif (rav1d-safe) 在 ARM SIMD path 有 panic bug,会 crash app
@@ -143,6 +148,9 @@ dependencies:
   flutter_foreground_task: ^9.2.0  # Android 前台服务保活
 
   video_player: any
+  video_player_media_kit: ^2.0.0
+  media_kit_libs_windows_video: ^1.0.11
+  media_kit_libs_linux: ^1.2.1
   # 视频播放期间防熄屏(自绘播放器直接依赖)。1.4+ 依赖 package_info_plus ^9
   # / win32 ^6,与项目锁定的 device_info_plus 12.3.0(win32 ^5)和
   # package_info_plus ^8 冲突,停在 1.3.x。
@@ -150,6 +158,8 @@ dependencies:
   volume_controller: ^3.6.0 # 播放器竖滑手势调系统音量
   screen_brightness: ^2.1.11 # 播放器竖滑手势调 app 亮度
   just_audio: ^0.10.6 # 原生上传音频播放(FluxdoRender audioBuilder)
+  just_audio_media_kit: ^2.1.0
+  yaml: ^3.1.4
   ffi: any
   # 性能诊断:掉帧时 app 内连接自身 VM Service 抓取当帧 timeline,
   # 自动归并出耗时 widget(debug/profile 有效,release 无 VM Service)

@@ -43,13 +43,69 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
   static String get _cacheUserKey => SiteContext.storageKey('current_user_cache_username');
   static const Duration _refreshCooldown = Duration(minutes: 2);
   DateTime? _lastRefreshTime;
+  int _identityRevision = 0;
+  Timer? _statusExpiryTimer;
+
+  /// 保存成功后同步当前会话，旧的在途刷新不能覆盖刚提交的身份信息。
+  Future<void> updateIdentity(
+    String username, {
+    User? identity,
+    String? avatarTemplate,
+    UserStatus? status,
+    bool clearStatus = false,
+  }) async {
+    final current = state.value;
+    if (current == null ||
+        current.username.toLowerCase() != username.toLowerCase()) {
+      return;
+    }
+    _identityRevision++;
+    final updated = current.copyWith(
+      identity: identity?.id == current.id ? identity : null,
+      avatarTemplate: avatarTemplate,
+      status: status,
+      clearStatus: clearStatus,
+    );
+    state = AsyncValue.data(updated);
+    _syncServiceCurrentUser(ref.read(discourseServiceProvider), updated);
+    final preloaded = PreloadedDataService().currentUserSync;
+    if (preloaded?['id'] == updated.id) {
+      if (identity?.id == updated.id) {
+        preloaded!.addAll(updated.toCacheJson());
+      }
+      if (avatarTemplate != null) {
+        preloaded!['avatar_template'] = updated.avatarTemplate;
+        preloaded['animated_avatar'] = null;
+      }
+      if (status != null || clearStatus) {
+        preloaded!['status'] = updated.toCacheJson()['status'];
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (state.value?.id == updated.id) _saveCache(prefs, state.value!);
+  }
 
   @override
   FutureOr<User?> build() {
+    listenSelf((previous, next) {
+      _statusExpiryTimer?.cancel();
+      final user = next.value;
+      final status = user?.status;
+      final endsAt = status?.endsAt;
+      if (user == null || endsAt == null) return;
+      _statusExpiryTimer = Timer(endsAt.difference(DateTime.now()), () {
+        if (state.value?.id == user.id &&
+            identical(state.value?.status, status)) {
+          unawaited(updateIdentity(user.username, clearStatus: true));
+        }
+      });
+    });
+    ref.onDispose(() => _statusExpiryTimer?.cancel());
     final startup = ref.read(appStartupProvider);
     _followVerdict(startup);
     final verdictUser = startup.verdictNow?.user;
     if (verdictUser != null) {
+      _syncServiceCurrentUser(ref.read(discourseServiceProvider), verdictUser);
       // 启动快照里的用户先亮出来，不拿它去刷新资料：这次运行确认过的判定
       // 出来后会重算一次（见 [_followVerdict]）
       if (!startup.verdictIsProvisional) _refreshUser(verdictUser);
@@ -74,6 +130,7 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
   }
 
   Future<User?> _loadUserWithCache(AppStartup startup) async {
+    final revision = _identityRevision;
     // 先把上次会话的缓存亮出来(毫秒级,登出时缓存会被清,存在即上次已
     // 登录):会话判定可能还在进行(预加载是匿名的,要走含服务端校验的本地
     // 会话检查),getCurrentUser 又是全量接口,若等它们串行完成才给首值,
@@ -93,28 +150,36 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
     }
 
     final verdict = await startup.verdict();
+    if (revision != _identityRevision) return state.value;
     if (!verdict.loggedIn) {
       await prefs.remove(_cacheKey);
       await prefs.remove(_cacheUserKey);
       return null;
     }
+    final service = ref.read(discourseServiceProvider);
     final verdictUser = verdict.user;
     if (verdictUser != null) {
+      _syncServiceCurrentUser(service, verdictUser);
       _refreshUser(verdictUser);
       return verdictUser;
     }
 
-    final service = ref.read(discourseServiceProvider);
     try {
       final preloadedUser = await service.getPreloadedCurrentUser();
+      if (revision != _identityRevision) return state.value;
       if (preloadedUser != null) {
         state = AsyncValue.data(preloadedUser);
       }
       final user = await service.getCurrentUser();
+      if (revision != _identityRevision) {
+        _syncServiceCurrentUser(service, state.value);
+        return state.value;
+      }
       final resolved = user == null
           ? preloadedUser
           : (preloadedUser == null ? user : _mergeUser(user, preloadedUser));
       if (resolved != null) {
+        _syncServiceCurrentUser(service, resolved);
         _saveCache(prefs, resolved);
         return resolved;
       }
@@ -124,6 +189,7 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
       if (cachedUser != null) return cachedUser;
       return null;
     } catch (e) {
+      if (revision != _identityRevision) return state.value;
       // 网络失败，返回缓存
       if (cachedUser != null) return cachedUser;
       rethrow;
@@ -140,7 +206,10 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
 
   /// 静默刷新，带冷却时间（默认 2 分钟内不重复请求）
   /// 不提前 emit 中间状态，只在拿到结果后更新一次，避免多余 rebuild
-  Future<void> refreshSilently({bool force = false}) async {
+  Future<void> refreshSilently({
+    bool force = false,
+    bool preserveStatus = false,
+  }) async {
     if (!force &&
         _lastRefreshTime != null &&
         DateTime.now().difference(_lastRefreshTime!) < _refreshCooldown) {
@@ -148,17 +217,31 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
     }
     final service = ref.read(discourseServiceProvider);
     final previous = state.value;
+    final revision = _identityRevision;
     try {
-      final user = await _loadUser(service);
+      var user = await _loadUser(service);
+      if (revision != _identityRevision) {
+        _syncServiceCurrentUser(service, state.value);
+        return;
+      }
+      // 偏好设置保存后的资料回读沿用会话状态，主动刷新仍接收服务端状态。
+      if (preserveStatus && previous != null && user?.id == previous.id) {
+        user = user!.copyWith(
+          status: previous.status,
+          clearStatus: previous.status == null,
+        );
+      }
       _lastRefreshTime = DateTime.now();
       if (user != null) {
         final prefs = await SharedPreferences.getInstance();
+        if (revision != _identityRevision) return;
         _saveCache(prefs, user);
       }
       state = AsyncValue.data(user ?? previous);
+      _syncServiceCurrentUser(service, state.value);
     } catch (e, st) {
       // 刷新失败，保留旧数据并标记错误状态（用于离线提示）
-      if (previous != null) {
+      if (previous != null && revision == _identityRevision) {
         state = AsyncValue<User?>.error(
           e,
           st,
@@ -168,19 +251,34 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
   }
 
   void _refreshUser(User preloadedUser) {
+    final revision = _identityRevision;
     Future(() async {
       try {
         final service = ref.read(discourseServiceProvider);
         final user = await service.getCurrentUser();
+        if (revision != _identityRevision) {
+          _syncServiceCurrentUser(service, state.value);
+          return;
+        }
         if (user == null) return;
         final merged = _mergeUser(user, preloadedUser);
         final prefs = await SharedPreferences.getInstance();
+        if (revision != _identityRevision) return;
         _saveCache(prefs, merged);
         state = AsyncValue.data(merged);
+        _syncServiceCurrentUser(service, merged);
       } catch (_) {
         // 后台刷新失败时静默忽略，refreshSilently 会负责设置错误状态
       }
     });
+  }
+
+  void _syncServiceCurrentUser(DiscourseService service, User? user) {
+    try {
+      service.currentUserNotifier.value = user;
+    } on UnimplementedError {
+      // 部分测试使用 Fake implements DiscourseService 且未实现 currentUserNotifier。
+    }
   }
 
   User _mergeUser(User user, User preloadedUser) {
@@ -189,6 +287,7 @@ class CurrentUserNotifier extends AsyncNotifier<User?> {
       unreadHighPriorityNotifications:
           preloadedUser.unreadHighPriorityNotifications,
       allUnreadNotificationsCount: preloadedUser.allUnreadNotificationsCount,
+      groupedUnreadNotifications: preloadedUser.groupedUnreadNotifications,
       seenNotificationId: preloadedUser.seenNotificationId,
       notificationChannelPosition: preloadedUser.notificationChannelPosition,
       // can_assign 只在 CurrentUserSerializer(预加载/会话数据)里有,
@@ -218,6 +317,13 @@ final currentUserProvider = AsyncNotifierProvider<CurrentUserNotifier, User?>(
 /// 用于通知列表中没有 acting_user 时的默认头像
 final systemUserAvatarTemplateProvider = FutureProvider<String?>((ref) async {
   return PreloadedDataService().getSystemUserAvatarTemplate();
+});
+
+/// 站点通知类型表（服务端类型名 → 类型 id）
+final siteNotificationTypesProvider = FutureProvider<Map<String, int>>((
+  ref,
+) async {
+  return PreloadedDataService().getNotificationTypes();
 });
 
 /// 用户统计数据 Provider
