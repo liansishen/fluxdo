@@ -49,6 +49,7 @@ class FakeStartupPorts implements AppStartupPorts {
 
   final StreamController<void> auth = StreamController<void>.broadcast();
 
+  Object? disableKeepAliveError;
   Object? reconcileError;
 
   @override
@@ -143,8 +144,11 @@ class FakeStartupPorts implements AppStartupPorts {
       log.add('startClearanceRefresh:$reason');
 
   @override
-  Future<void> disableBackgroundKeepAlive() async =>
-      log.add('disableBackgroundKeepAlive');
+  Future<void> disableBackgroundKeepAlive() async {
+    log.add('disableBackgroundKeepAlive');
+    final error = disableKeepAliveError;
+    if (error != null) throw error;
+  }
 
   @override
   void reloadStoresAfterBackground() => log.add('reloadStoresAfterBackground');

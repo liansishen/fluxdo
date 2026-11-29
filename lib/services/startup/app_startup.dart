@@ -610,7 +610,12 @@ class AppStartup {
     FutureOr<void> Function()? afterSessionReady,
   }) async {
     try {
-      await _ports.disableBackgroundKeepAlive();
+      try {
+        await _ports.disableBackgroundKeepAlive();
+      } catch (e) {
+        // 停后台保活仅作用于部分平台，失败不能阻断回前台会话对账与轮询恢复。
+        _log('disable background keep-alive failed: $e', warning: true);
+      }
       _ports.reloadStoresAfterBackground();
       // 后台期间 WebView（站内页 / 适配器）可能自己轮换过 _t：先对账，
       // 再恢复 message-bus 等原生请求，避免用落后的值去碰服务端

@@ -456,6 +456,30 @@ void main() {
       ]);
     });
 
+    test('停后台保活出错时不阻断对账、恢复轮询与后续收尾', () async {
+      ports = FakeStartupPorts(preloadedUser: aliceJson)
+        ..disableKeepAliveError = StateError('missing plugin');
+      startup = build(ports);
+      startup.storesReady();
+      startup.launch();
+      await settle();
+      ports.log.clear();
+
+      await startup.resumeFromBackground(
+        afterSessionReady: () => ports.log.add('ui:refresh'),
+      );
+
+      expect(ports.log, [
+        'disableBackgroundKeepAlive',
+        'reloadStoresAfterBackground',
+        'reconcileAfterBackground',
+        'exitBackgroundPolling',
+        'ui:refresh',
+        'ensureNetworkAlive',
+        'resumeBrowserTrust:resume',
+      ]);
+    });
+
     test('中途出错也会恢复浏览器信任', () async {
       ports = FakeStartupPorts()..reconcileError = StateError('boom');
       startup = build(ports);
