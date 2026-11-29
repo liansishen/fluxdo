@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:app_icons/app_icons.dart';
 import 'package:common_ui/common_ui.dart';
@@ -101,29 +102,37 @@ class ImageViewerPage extends ConsumerStatefulWidget {
     this.heroSourceCircular = false,
   }) : assert(imageUrl != null || imageBytes != null);
 
-  /// 查看器路由的黑底/整页淡入淡出曲线:与 Hero 飞行(吃路由原始
-  /// animation,全程 300ms)异速 —— push 前 60%(~180ms)完成淡入、
-  /// pop 前 60% 完成淡出(reverseCurve 的 t 轴仍是 parent 值,
-  /// Interval(0.4,1.0) 即 parent 1→0.4 期间完成 1→0),背景先立住/
-  /// 先退场,图片随后落位/飞回,分层感更自然。
+  /// 查看器路由的黑底/整页淡入淡出曲线:
+  /// - push：前 72%（~180ms）快速立住黑底，干脆利落；
+  /// - pop：`reverseCurve` 按 parent 原始值 `t`（1.0→0.0）求值，
+  ///   `Interval(0.35, 1.0, easeIn)` 在退场前 65%（`t: 1.0 → 0.35`）平滑淡出归零，
+  ///   落地前全透明无白闪。
   ///
-  /// **必须跨帧持有,不能每帧新建**(故有 [_RouteFade] 这层壳):
-  /// [CurvedAnimation] 用跨帧字段 `_curveDirection` 记住「进入动画时
-  /// 的方向」,`_curveDirection ?? status` 在动画中途保留旧方向,正是
-  /// 上游用来「换向不跳变」的机制;而构造函数拿**当帧 status** 初始化
-  /// 它。_ModalScopeState 用 ListenableBuilder 监听路由动画,转场树
-  /// **每帧重建**,所以在 transitionsBuilder 里 new 一份 = 每帧把方向
-  /// 记忆抹成当帧值 = 机制失效。
-  ///
-  /// 配上这里前后不对称的区间,后果是 Hero 飞行未结束就关闭时,同一帧
-  /// parent 值不变而 alpha 断崖:实测 parent 恒为 0.427,alpha 0.879 →
-  /// 0.004(reverseCurve 的 Interval(0.4,1.0) 在 0.427 处几乎为 0)。
-  /// 观感即「整页黑底瞬间消失、底页全露,图片却还在飞」的黑闪。
-  static CurvedAnimation _buildRouteFade(Animation<double> animation) {
-    return CurvedAnimation(
+  /// 使用 [DirectionalCurvedAnimation] 并由 [_RouteFade] 跨帧持有：
+  /// 1. 中途打断（未抵达端点即换向）保持已锁定曲线，避免换向断崖；
+  /// 2. Android 预测返回通过直接修改 `controller.value` 退场时，`parent.status` 会误报
+  ///    `forward`，标准 [CurvedAnimation] 会被永久锁死在正向曲线导致前段死锁全黑+末帧爆白；
+  ///    [DirectionalCurvedAnimation] 按上次静止端点（1.0）准确识别为退场并走 `reverseCurve`。
+  static DirectionalCurvedAnimation _buildRouteFade(
+    Animation<double> animation,
+  ) {
+    return DirectionalCurvedAnimation(
       parent: animation,
-      curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
-      reverseCurve: const Interval(0.4, 1.0, curve: Curves.easeIn),
+      curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.35, 1.0, curve: Curves.easeIn),
+    );
+  }
+
+  /// 飞行期前景工具栏的淡入淡出曲线（与 [_RouteFadeState] 跨帧持有）：
+  /// - push：与黑底同步利落淡入，不滞后拖沓；
+  /// - pop：退场前 40%（`t: 1.0 → 0.60`）先干净退场，避免缩回途中与底页顶/底栏叠影。
+  static DirectionalCurvedAnimation _buildChromeFade(
+    Animation<double> animation,
+  ) {
+    return DirectionalCurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.60, 1.0, curve: Curves.easeOut),
     );
   }
 
@@ -134,6 +143,12 @@ class ImageViewerPage extends ConsumerStatefulWidget {
     required Animation<double> animation,
     required Widget child,
   }) => _RouteFade(animation: animation, child: child);
+
+  /// 仅供测试:飞行期前景工具栏实际使用的淡入淡出曲线。
+  @visibleForTesting
+  static DirectionalCurvedAnimation debugBuildChromeFade(
+    Animation<double> animation,
+  ) => _buildChromeFade(animation);
 
   /// 仅供测试:退场飞行起点的发布判据(见 [_ImageViewerPageState.
   /// _publishExitFlightRect])。读真实现,不复刻判据。
@@ -200,10 +215,14 @@ class ImageViewerPage extends ConsumerStatefulWidget {
       heroTag = null;
       heroTags = null;
     }
+    final hasRouteHero =
+        heroTag != null || (heroTags?.isNotEmpty ?? false);
     final reply = ImageReplyScope.resolve(context);
     final route = PageRouteBuilder<String>(
       opaque: false,
       barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 250),
+      reverseTransitionDuration: const Duration(milliseconds: 190),
       pageBuilder: (context, animation, secondaryAnimation) {
         return ImageViewerPage(
           imageUrl: imageUrl,
@@ -233,11 +252,12 @@ class ImageViewerPage extends ConsumerStatefulWidget {
             animation,
             secondaryAnimation,
             child,
-            // 透明路由用 fade:滑出对「下方要透出内容」的查看器没有
-            // 意义。手势期同样是这个 fade(由手势进度驱动),与按钮
-            // 返回一致 —— 单一分支原则。
-            transitionBuilder: (_, animation, _, child) =>
-                _RouteFade(animation: animation, child: child),
+            // 透明路由用 fade（无 Hero 入口叠加轻盈微缩放）；手势期同样由手势进度驱动。
+            transitionBuilder: (_, animation, _, child) => _RouteFade(
+              animation: animation,
+              enableScale: !hasRouteHero,
+              child: child,
+            ),
           ),
     );
     final markdown = await Navigator.push<String>(context, route);
@@ -252,6 +272,8 @@ class ImageViewerPage extends ConsumerStatefulWidget {
       PageRouteBuilder(
         opaque: false,
         barrierColor: Colors.transparent,
+        transitionDuration: const Duration(milliseconds: 220),
+        reverseTransitionDuration: const Duration(milliseconds: 170),
         pageBuilder: (context, animation, secondaryAnimation) {
           return ImageViewerPage(imageBytes: bytes);
         },
@@ -261,8 +283,11 @@ class ImageViewerPage extends ConsumerStatefulWidget {
               animation,
               secondaryAnimation,
               child,
-              transitionBuilder: (_, animation, _, child) =>
-                  _RouteFade(animation: animation, child: child),
+              transitionBuilder: (_, animation, _, child) => _RouteFade(
+                animation: animation,
+                enableScale: true,
+                child: child,
+              ),
             ),
       ),
     );
@@ -272,50 +297,152 @@ class ImageViewerPage extends ConsumerStatefulWidget {
   ConsumerState<ImageViewerPage> createState() => _ImageViewerPageState();
 }
 
-/// 承载查看器整页淡入淡出的壳:唯一职责是**跨帧持有那一份
-/// [CurvedAnimation]**,见 [ImageViewerPage._buildRouteFade] 的说明。
+/// 承载查看器整页淡入淡出（无 Hero 入口可选叠加轻微缩放）的壳:唯一职责是
+/// **跨帧持有那一份 [CurvedAnimation]**,见 [ImageViewerPage._buildRouteFade]。
 ///
 /// 转场树每帧重建,但同一路由的 [animation] 对象恒定,故本 State 只在
 /// animation 换了对象时才重建曲线(didUpdateWidget),其余帧一直复用同
 /// 一份 —— `_curveDirection` 得以跨帧存活,换向不再断崖。
 class _RouteFade extends StatefulWidget {
-  const _RouteFade({required this.animation, required this.child});
+  const _RouteFade({
+    required this.animation,
+    required this.child,
+    this.enableScale = false,
+  });
 
   final Animation<double> animation;
   final Widget child;
+  final bool enableScale;
 
   @override
   State<_RouteFade> createState() => _RouteFadeState();
 }
 
 class _RouteFadeState extends State<_RouteFade> {
-  late CurvedAnimation _opacity;
+  late DirectionalCurvedAnimation _opacity;
+  late DirectionalCurvedAnimation _chromeOpacity;
+  late DirectionalCurvedAnimation _scaleCurve;
+  late Animation<double> _scale;
+
+  void _initAnimations() {
+    _opacity = ImageViewerPage._buildRouteFade(widget.animation);
+    _chromeOpacity = ImageViewerPage._buildChromeFade(widget.animation);
+    _scaleCurve = DirectionalCurvedAnimation(
+      parent: widget.animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _scale = Tween<double>(begin: 0.94, end: 1.0).animate(_scaleCurve);
+  }
+
+  void _disposeAnimations() {
+    _opacity.dispose();
+    _chromeOpacity.dispose();
+    _scaleCurve.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    _opacity = ImageViewerPage._buildRouteFade(widget.animation);
+    _initAnimations();
   }
 
   @override
   void didUpdateWidget(_RouteFade oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.animation, widget.animation)) {
-      _opacity.dispose();
-      _opacity = ImageViewerPage._buildRouteFade(widget.animation);
+      _disposeAnimations();
+      _initAnimations();
     }
   }
 
   @override
   void dispose() {
     // CurvedAnimation 在 parent 上挂了 status 监听,不摘会一直吊着路由动画
-    _opacity.dispose();
+    _disposeAnimations();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      FadeTransition(opacity: _opacity, child: widget.child);
+  Widget build(BuildContext context) {
+    final faded = FadeTransition(opacity: _opacity, child: widget.child);
+    if (!widget.enableScale) return faded;
+    return ScaleTransition(scale: _scale, child: faded);
+  }
+}
+
+/// 桌面端顶/底工具栏的轻量分层位移动画（跨帧持有曲线，换向无跳变）。
+class _DesktopChromeSlide extends StatefulWidget {
+  const _DesktopChromeSlide({
+    required this.animation,
+    required this.beginOffset,
+    required this.child,
+  });
+
+  final Animation<double>? animation;
+  final Offset beginOffset;
+  final Widget child;
+
+  @override
+  State<_DesktopChromeSlide> createState() => _DesktopChromeSlideState();
+}
+
+class _DesktopChromeSlideState extends State<_DesktopChromeSlide> {
+  CurvedAnimation? _curve;
+  Animation<Offset>? _offset;
+
+  void _bind() {
+    final parent = widget.animation;
+    if (parent == null) {
+      _curve = null;
+      _offset = null;
+      return;
+    }
+    _curve = CurvedAnimation(
+      parent: parent,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _offset = Tween<Offset>(
+      begin: widget.beginOffset,
+      end: Offset.zero,
+    ).animate(_curve!);
+  }
+
+  void _unbind() {
+    _curve?.dispose();
+    _curve = null;
+    _offset = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(_DesktopChromeSlide oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.animation, widget.animation) ||
+        oldWidget.beginOffset != widget.beginOffset) {
+      _unbind();
+      _bind();
+    }
+  }
+
+  @override
+  void dispose() {
+    _unbind();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final offset = _offset;
+    if (offset == null) return widget.child;
+    return SlideTransition(position: offset, child: widget.child);
+  }
 }
 
 class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
@@ -332,6 +459,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
   String? _pendingReplySource;
   final _showUI = ValueNotifier(true);
   final _alwaysShowChrome = ValueNotifier(true);
+  final _useLightStatusBar = ValueNotifier(true);
   final _zoomScale = ValueNotifier<double>(1.0);
   final _liveOverlayMode = ValueNotifier<ImageLiveOverlayMode?>(null);
   final _liveOverlayKey = GlobalKey<ImageLiveOverlayState>();
@@ -500,6 +628,10 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                 if (ro is RenderBox && ro.hasSize && ro.size.height > 0) {
                   sourceAspect = ro.size.width / ro.size.height;
                 }
+                final Widget pushFallback =
+                    direction == HeroFlightDirection.push
+                    ? (fromContext.widget as Hero).child
+                    : child;
                 return CoverContainFlightImage(
                   image: _thumbnailProvider(thumbUrl),
                   animation: needsProgress
@@ -509,7 +641,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                   circular: widget.heroSourceCircular,
                   coverSource: coverSource,
                   sourceAspect: sourceAspect,
-                  fallback: child,
+                  fallback: pushFallback,
                 );
               },
       ),
@@ -558,6 +690,18 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     );
   }
 
+  /// 为主图解析首帧零闪烁占位 provider：优先用显式传入的缩略图 URL，
+  /// 未传入时也尝试从 [ImageDecodeSpecMemo] 同步复用源图已解码缓存。
+  ImageProvider? _resolvePlaceholderProvider(String mainUrl, String? thumbUrl) {
+    if (thumbUrl != null) return _thumbnailProvider(thumbUrl);
+    return ImageDecodeSpecMemo.peek(mainUrl);
+  }
+
+  String? _resolveFlightThumbUrl(String mainUrl, String? thumbUrl) {
+    if (thumbUrl != null) return thumbUrl;
+    return ImageDecodeSpecMemo.peek(mainUrl) != null ? mainUrl : null;
+  }
+
   /// 下滑关闭判定:惯性投影终点法。
   ///
   /// projected = 当前位移 + v · k(k = r/(1-r)/1000 ≈ 0.199,r=0.995/ms
@@ -584,6 +728,60 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
 
   void _onSlidingPage(ExtendedImageSlidePageState slide) {
     _dismissOffset.value = slide.offset;
+    _syncStatusBarBrightness();
+  }
+
+  void _syncStatusBarBrightness() {
+    final routeAnim = _route?.animation;
+    final status = routeAnim?.status;
+    final routeValue = routeAnim?.value ?? 1.0;
+    final exiting =
+        status == AnimationStatus.reverse ||
+        status == AnimationStatus.dismissed ||
+        (_navUserGesture?.value == true);
+    final pageSize = mounted ? MediaQuery.maybeSizeOf(context) : null;
+    final slideOpacity = pageSize != null
+        ? _dismissOpacity(_dismissOffset.value, pageSize)
+        : 1.0;
+    // 退场黑底淡出露出底页顶栏，或下拉使背景低于半透明时，提前交还状态栏样式给底页，
+    // 避免浅色主题下白色状态栏图标在白底上短暂隐身再突跳。
+    final shouldUseLight = (!exiting || routeValue >= 0.72) && slideOpacity >= 0.5;
+    if (_useLightStatusBar.value != shouldUseLight) {
+      _useLightStatusBar.value = shouldUseLight;
+    }
+  }
+
+  Widget _wrapStatusBarStyle({required Widget child}) {
+    const style = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+    );
+    // 用独立顶层兄弟节点承载 AnnotatedRegion，切换时不增删 child 外层包装，
+    // 避免触发 ExtendedImageSlidePage / Overlay 子树 reparent 或重建。
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 120,
+          child: IgnorePointer(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _useLightStatusBar,
+              builder: (context, useLight, _) => useLight
+                  ? const AnnotatedRegion<SystemUiOverlayStyle>(
+                      value: style,
+                      child: SizedBox.expand(),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   double _dismissOpacity(Offset offset, Size pageSize) {
@@ -613,10 +811,22 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     initDoubleTapZoom();
     // 预加载相邻图片
     _preloadAdjacentImages();
-    // 静默设置初始隐藏的图片（不触发通知，因为此时可能正在构建）
-    HeroVisibilityController.instance.setHiddenTagSilent(
-      _getHeroTagForIndex(currentIndex),
-    );
+    // 必须推迟到首帧 post-frame 再隐藏源端 Hero：
+    // Flutter 的 HeroController 在首帧 post-frame 才把飞行体挂进 Overlay；
+    // 若在 initState 同步写入 hiddenHeroTag，首帧 fromRoute 因 isCurrent 变化
+    // 重建时 HeroImage 会立刻把源图 Opacity 置 0，此时飞行体与查看器都尚未出现，
+    // 表现为点开瞬间源图位置闪出一帧黑洞。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final status = _route?.animation?.status;
+      if (status == AnimationStatus.reverse ||
+          status == AnimationStatus.dismissed) {
+        return;
+      }
+      HeroVisibilityController.instance.setHiddenTag(
+        _getHeroTagForIndex(currentIndex),
+      );
+    });
     _schedulePassiveOcrIfNeeded();
   }
 
@@ -626,8 +836,11 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     final route = ModalRoute.of(context);
     if (!identical(route, _route)) {
       _route?.animation?.removeStatusListener(_onRouteAnimationStatus);
+      _route?.animation?.removeListener(_syncStatusBarBrightness);
       _route = route;
       _route?.animation?.addStatusListener(_onRouteAnimationStatus);
+      _route?.animation?.addListener(_syncStatusBarBrightness);
+      _syncStatusBarBrightness();
     }
     final userGesture = route?.navigator?.userGestureInProgressNotifier;
     if (!identical(userGesture, _navUserGesture)) {
@@ -646,6 +859,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
   /// 缩略图 Opacity 锁死在 0 ⇒ 飞行体撤走瞬间是空洞(黑闪)。详见
   /// [HeroVisibilityController.startPopping]。
   void _onRouteAnimationStatus(AnimationStatus status) {
+    _syncStatusBarBrightness();
     if (status != AnimationStatus.reverse) return;
     _restoreSystemUIForExit();
     _publishExitFlightRect();
@@ -657,6 +871,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
   /// 飞行承载。同样要宣告 startPopping,理由同上。
   void _onNavUserGestureChanged() {
     if (!(_route?.isCurrent ?? false)) return;
+    _syncStatusBarBrightness();
     if (_navUserGesture?.value == true) {
       _restoreSystemUIForExit();
       _publishExitFlightRect();
@@ -691,23 +906,36 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
   /// 的 `calculateFinalDestinationRect`),两者近似相等即视为未偏离,
   /// 发布 null 走 Hero 默认的布局盒子几何。
   void _publishExitFlightRect() {
-    final details = _gestureControllers[currentIndex]?.details;
+    final details = _gestureControllers[_activePageIndex]?.details;
     var rect = details?.destinationRect;
     final baseline = details?.rawDestinationRect;
     final displaced = _isDisplacedFromBaseline(rect, baseline);
-    if (displaced && rect != null && PlatformUtils.isDesktop) {
-      final canvasRo = _desktopCanvasKey.currentContext?.findRenderObject();
-      if (canvasRo is RenderBox && canvasRo.hasSize) {
-        rect = rect.shift(canvasRo.localToGlobal(Offset.zero));
+    Size viewportSize = MediaQuery.sizeOf(context);
+    Rect? visibleFraction;
+    if (displaced && rect != null) {
+      if (PlatformUtils.isDesktop) {
+        final layout = details?.layoutRect;
+        final localRect = (layout != null && !layout.isEmpty)
+            ? rect.shift(-layout.topLeft)
+            : rect;
+        final canvasRo = _desktopCanvasKey.currentContext?.findRenderObject();
+        if (canvasRo is RenderBox && canvasRo.hasSize) {
+          viewportSize = canvasRo.size;
+          visibleFraction = visibleFractionOf(localRect, viewportSize);
+          rect = localRect.shift(canvasRo.localToGlobal(Offset.zero));
+        } else {
+          visibleFraction = visibleFractionOf(localRect, viewportSize);
+          rect = localRect;
+        }
+      } else {
+        visibleFraction = visibleFractionOf(rect, viewportSize);
       }
     }
     final ctrl = HeroVisibilityController.instance;
     ctrl.setExitFlightRect(displaced ? rect : null);
     // 一并发布「此刻看得见的那部分图」:只喂盒子不够,飞行体还要靠它把
     // 取景框张回完整图。详见 HeroVisibilityController.exitVisibleFraction。
-    ctrl.setExitVisibleFraction(
-      displaced ? visibleFractionOf(rect!, MediaQuery.sizeOf(context)) : null,
-    );
+    ctrl.setExitVisibleFraction(displaced ? visibleFraction : null);
   }
 
   /// 把「整张图在屏上占据的矩形」与视口求交,换算成**相对全图的归一化窗口**。
@@ -763,6 +991,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     _dismissOffset.dispose();
     _showUI.dispose();
     _alwaysShowChrome.dispose();
+    _useLightStatusBar.dispose();
     _zoomScale.dispose();
     _liveOverlayMode.dispose();
     _thumbScrollController.dispose();
@@ -773,6 +1002,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     _toolCancellation.cancel();
     HeroVisibilityController.instance.setExitFlightRect(null);
     _route?.animation?.removeStatusListener(_onRouteAnimationStatus);
+    _route?.animation?.removeListener(_syncStatusBarBrightness);
     _navUserGesture?.removeListener(_onNavUserGestureChanged);
     _dynamicContentLease.release();
     HeroVisibilityController.instance.clear();
@@ -1799,12 +2029,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     if (widget.imageBytes != null) {
       return _wrapDesktopShortcuts(
         context,
-        AnnotatedRegion<SystemUiOverlayStyle>(
-          value: const SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness: Brightness.light,
-            statusBarBrightness: Brightness.dark,
-          ),
+        _wrapStatusBarStyle(
           child: ExtendedImageSlidePage(
             slideAxis: SlideAxis.both,
             slideType: SlideType.onlyImage,
@@ -1867,12 +2092,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     final bool isGallery = images.length > 1;
     return _wrapDesktopShortcuts(
       context,
-      AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
-        ),
+      _wrapStatusBarStyle(
         child: ExtendedImageSlidePage(
           slideAxis: SlideAxis.vertical, // 仅垂直滑动关闭，避免与左右切换图片冲突
           slideType: SlideType.onlyImage,
@@ -1912,9 +2132,10 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                       // content/original bucket，且源页面已经把 content 版本
                       // 解码进缓存。旧代码按 URL 相等直接丢掉占位，弱网下只剩
                       // 空黑画布等待 original bucket 下载。
-                      placeholder: widget.thumbnailUrl != null
-                          ? _thumbnailProvider(widget.thumbnailUrl!)
-                          : null,
+                      placeholder: _resolvePlaceholderProvider(
+                        widget.imageUrl!,
+                        widget.thumbnailUrl,
+                      ),
                       controller: _obtainGestureController(
                         0,
                         inPageView: false,
@@ -1924,7 +2145,10 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                       heroBuilder: widget.heroTag != null
                           ? (child) => _buildViewerHero(
                               tag: widget.heroTag!,
-                              thumbUrl: widget.thumbnailUrl,
+                              thumbUrl: _resolveFlightThumbUrl(
+                                widget.imageUrl!,
+                                widget.thumbnailUrl,
+                              ),
                               child: child,
                             )
                           : null,
@@ -2018,9 +2242,10 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
 
                             return GestureImageView(
                               image: _clampedViewerProvider(url),
-                              placeholder: thumbUrl != null
-                                  ? _thumbnailProvider(thumbUrl)
-                                  : null,
+                              placeholder: _resolvePlaceholderProvider(
+                                url,
+                                thumbUrl,
+                              ),
                               controller: _obtainGestureController(
                                 index,
                                 inPageView: true, // 必须为 true
@@ -2031,7 +2256,10 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                               heroBuilder: heroTag != null
                                   ? (child) => _buildViewerHero(
                                       tag: heroTag,
-                                      thumbUrl: thumbUrl,
+                                      thumbUrl: _resolveFlightThumbUrl(
+                                        url,
+                                        thumbUrl,
+                                      ),
                                       child: child,
                                     )
                                   : null,
@@ -2094,22 +2322,21 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
 
     return _wrapDesktopShortcuts(
       context,
-      AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
-        ),
+      _wrapStatusBarStyle(
         child: _viewerScaffold(
           hasHero: hasHero,
           body: ColoredBox(
             color: const Color(0xEE101216),
             child: Column(
               children: [
-                _buildDesktopTopBar(
-                  context,
-                  pageCount: pageCount,
-                  filename: isMemory ? null : _currentFilename,
+                _DesktopChromeSlide(
+                  animation: _route?.animation,
+                  beginOffset: const Offset(0, -0.14),
+                  child: _buildDesktopTopBar(
+                    context,
+                    pageCount: pageCount,
+                    filename: isMemory ? null : _currentFilename,
+                  ),
                 ),
                 Expanded(
                   child: _buildDesktopCanvas(
@@ -2121,12 +2348,16 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                     hasPassiveOverlay: hasPassiveOverlay,
                   ),
                 ),
-                _buildDesktopBottomBar(
-                  context,
-                  images: images,
-                  pageCount: pageCount,
-                  onSave: onSave,
-                  onShare: onShare,
+                _DesktopChromeSlide(
+                  animation: _route?.animation,
+                  beginOffset: const Offset(0, 0.14),
+                  child: _buildDesktopBottomBar(
+                    context,
+                    images: images,
+                    pageCount: pageCount,
+                    onSave: onSave,
+                    onShare: onShare,
+                  ),
                 ),
               ],
             ),
@@ -2284,24 +2515,23 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
       );
     } else if (!isGallery) {
       final url = widget.imageUrl!;
+      final turns = _rotationForPage(0);
       content = GestureDetector(
         behavior: HitTestBehavior.translucent,
         onSecondaryTapUp: (details) =>
             _showContextMenu(context, position: details.globalPosition),
         child: RotatedBox(
-          quarterTurns: _rotationForPage(0),
+          quarterTurns: turns,
           child: GestureImageView(
             image: _clampedViewerProvider(url),
-            placeholder: widget.thumbnailUrl != null
-                ? _thumbnailProvider(widget.thumbnailUrl!)
-                : null,
+            placeholder: _resolvePlaceholderProvider(url, widget.thumbnailUrl),
             controller: _obtainGestureController(0, inPageView: false),
             fit: BoxFit.contain,
             enableSlideOutPage: false,
-            heroBuilder: widget.heroTag != null
+            heroBuilder: widget.heroTag != null && turns == 0
                 ? (child) => _buildViewerHero(
                     tag: widget.heroTag!,
-                    thumbUrl: widget.thumbnailUrl,
+                    thumbUrl: _resolveFlightThumbUrl(url, widget.thumbnailUrl),
                     child: child,
                   )
                 : null,
@@ -2363,16 +2593,15 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
             return ValueListenableBuilder<int>(
               valueListenable: _activeHeroPage,
               builder: (context, activePage, _) {
-                final heroTag = index == activePage
+                final turns = _rotationForPage(index);
+                final heroTag = index == activePage && turns == 0
                     ? _getHeroTagForIndex(index)
                     : null;
                 return RotatedBox(
-                  quarterTurns: _rotationForPage(index),
+                  quarterTurns: turns,
                   child: GestureImageView(
                     image: _clampedViewerProvider(url),
-                    placeholder: thumbUrl != null
-                        ? _thumbnailProvider(thumbUrl)
-                        : null,
+                    placeholder: _resolvePlaceholderProvider(url, thumbUrl),
                     controller: _obtainGestureController(
                       index,
                       inPageView: true,
@@ -2383,7 +2612,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                     heroBuilder: heroTag != null
                         ? (child) => _buildViewerHero(
                             tag: heroTag,
-                            thumbUrl: thumbUrl,
+                            thumbUrl: _resolveFlightThumbUrl(url, thumbUrl),
                             child: child,
                           )
                         : null,
@@ -2424,36 +2653,6 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
             ),
             if (hasExplicitOverlay || hasPassiveOverlay)
               _buildActiveLiveOverlay(passive: hasPassiveOverlay),
-            if (isGallery && !hasExplicitOverlay) ...[
-            if (currentIndex > 0)
-              Positioned(
-                left: 16,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: _ViewerGlassCircleButton(
-                    icon: Symbols.chevron_left_rounded,
-                    size: 42,
-                    iconSize: 24,
-                    onTap: () => _goToPage(currentIndex - 1),
-                  ),
-                ),
-              ),
-            if (currentIndex < images.length - 1)
-              Positioned(
-                right: 16,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: _ViewerGlassCircleButton(
-                    icon: Symbols.chevron_right_rounded,
-                    size: 42,
-                    iconSize: 24,
-                    onTap: () => _goToPage(currentIndex + 1),
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -2622,6 +2821,9 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     List<String> images,
   ) {
     final radius = context.shapes.borderRadius(8);
+    final materialL10n = MaterialLocalizations.of(context);
+    final hasPrev = currentIndex > 0;
+    final hasNext = currentIndex < images.length - 1;
     return Container(
       height: 60,
       width: double.infinity,
@@ -2630,28 +2832,54 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
           bottom: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
         ),
       ),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Center(
-        child: SingleChildScrollView(
-          controller: _thumbScrollController,
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < images.length; i++)
-                Padding(
-                  padding: EdgeInsets.only(right: i == images.length - 1 ? 0 : 8),
-                  child: _DesktopThumbTile(
-                    provider: _thumbnailProvider(
-                      _getThumbnailForIndex(i) ?? images[i],
-                    ),
-                    selected: i == currentIndex,
-                    borderRadius: radius,
-                    onTap: () => _goToPage(i),
-                  ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _desktopBarButton(
+              context,
+              icon: Symbols.chevron_left_rounded,
+              iconSize: 22,
+              tooltip: '${materialL10n.previousPageTooltip} (←)',
+              onTap: hasPrev ? () => _goToPage(currentIndex - 1) : null,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: SingleChildScrollView(
+                controller: _thumbScrollController,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < images.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          right: i == images.length - 1 ? 0 : 8,
+                        ),
+                        child: _DesktopThumbTile(
+                          provider: _thumbnailProvider(
+                            _getThumbnailForIndex(i) ?? images[i],
+                          ),
+                          selected: i == currentIndex,
+                          borderRadius: radius,
+                          onTap: () => _goToPage(i),
+                        ),
+                      ),
+                  ],
                 ),
-            ],
-          ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            _desktopBarButton(
+              context,
+              icon: Symbols.chevron_right_rounded,
+              iconSize: 22,
+              tooltip: '${materialL10n.nextPageTooltip} (→)',
+              onTap: hasNext ? () => _goToPage(currentIndex + 1) : null,
+            ),
+          ],
         ),
       ),
     );
@@ -2667,18 +2895,19 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
   Widget _desktopBarButton(
     BuildContext context, {
     required IconData icon,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
     String? tooltip,
     bool busy = false,
     bool active = false,
     double iconSize = 19,
   }) {
     final radius = context.shapes.borderRadius(10);
+    final enabled = !busy && onTap != null;
     final button = SizedBox.square(
       dimension: 36,
       child: IconButton(
         padding: EdgeInsets.zero,
-        onPressed: busy ? null : onTap,
+        onPressed: enabled ? onTap : null,
         style: IconButton.styleFrom(
           backgroundColor: active
               ? Colors.white.withValues(alpha: 0.18)
@@ -2688,7 +2917,11 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
         ),
         icon: busy
             ? const LoadingSpinner(size: 15, color: Colors.white)
-            : Icon(icon, size: iconSize, color: Colors.white),
+            : Icon(
+                icon,
+                size: iconSize,
+                color: Colors.white.withValues(alpha: enabled ? 1.0 : 0.28),
+              ),
       ),
     );
     return tooltip != null ? Tooltip(message: tooltip, child: button) : button;
@@ -2736,6 +2969,7 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
       keepDockVisibleWhenZoomed: isDesktop,
       loadImage: (token) => _loadOcrImage(url, token),
       gestureController: _gestureControllers[pageIdx],
+      viewportChanges: _galleryPageController,
       chromeVisible: isDesktop ? _alwaysShowChrome : _showUI,
       initialTapGlobalPosition: passive ? null : _liveOverlayTap,
       onInitialTapMissed: passive ? null : _liveOverlayTapMissed,
@@ -2746,10 +2980,31 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     );
   }
 
-  Widget _viewerScaffold({required Widget body}) => Scaffold(
-    backgroundColor: Colors.transparent,
-    body: body,
-  );
+  Widget _viewerScaffold({required Widget body, bool hasHero = false}) =>
+      Scaffold(
+        backgroundColor: Colors.transparent,
+        body: hasHero ? Overlay.wrap(child: body) : body,
+      );
+
+  Widget _buildHeroControls(bool inFlight) {
+    // 页面内的 Overlay 已经随路由淡入淡出。飞行时前景挂到 Navigator 的
+    // Overlay，使用跨帧持有的独立工具栏曲线：打开后半程淡入、关闭前期先退场，
+    // 既避免与底页顶/底栏叠影，又保持首帧渐变连续与中途换向无跳变。
+    final controls = Material(
+      type: MaterialType.transparency,
+      child: _buildControls(),
+    );
+    final route = _route;
+    if (!inFlight || route == null) return controls;
+    final fade = context.findAncestorStateOfType<_RouteFadeState>();
+    return _RouteInputGate(
+      route: route,
+      child: FadeTransition(
+        opacity: fade?._chromeOpacity ?? kAlwaysCompleteAnimation,
+        child: controls,
+      ),
+    );
+  }
 
   late final _controlChanges = Listenable.merge([
     _showUI,
@@ -2796,21 +3051,62 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
     final chromeVisible = _showUI.value && !isZoomed;
     final showDesktopZoom = PlatformUtils.isDesktop && pageSize.width >= 560;
 
+    final statusBarScrimHeight = padding.top + 32;
+    final statusBarMidStop = statusBarScrimHeight > 0
+        ? (padding.top / statusBarScrimHeight).clamp(0.45, 0.72)
+        : 0.58;
+
     return ValueListenableBuilder<Offset>(
       valueListenable: _dismissOffset,
       builder: (context, offset, child) {
         final opacity = _dismissOpacity(offset, pageSize);
         return IgnorePointer(
-          ignoring: !chromeVisible || opacity == 0,
+          ignoring: opacity == 0,
           child: Opacity(opacity: opacity, child: child),
         );
       },
-      child: AnimatedOpacity(
-        opacity: chromeVisible ? 1 : 0,
-        duration: const Duration(milliseconds: 180),
-        child: Stack(
-          children: [
-            // 1. 极简顶栏：多图居中玻璃页码 + 右上角单个轻量关闭按钮（无脏黑渐变、无拥挤按钮排）。
+      child: Stack(
+        children: [
+          // 0. 移动端状态栏轻量保护渐隐：仅覆盖状态栏及下方 32px 平滑过渡，
+          // 防止浅色/白底图片让白色状态栏文字融进背景看不清；沉浸隐藏系统栏时一同淡出，
+          // 仅双指缩放但未隐藏系统栏时保持托底。
+          if (!PlatformUtils.isDesktop && padding.top > 0)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: statusBarScrimHeight,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _showUI.value ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: DecoratedBox(
+                    key: const Key('image_viewer_status_bar_scrim'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, statusBarMidStop, 1.0],
+                        colors: [
+                          Colors.black.withValues(alpha: 0.52),
+                          Colors.black.withValues(alpha: 0.22),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !chromeVisible,
+              child: AnimatedOpacity(
+                opacity: chromeVisible ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                child: Stack(
+                  children: [
+                    // 1. 极简顶栏：多图居中玻璃页码 + 右上角单个轻量关闭按钮。
             Positioned(
               top: padding.top + 10,
               left: padding.left + 16,
@@ -3031,18 +3327,22 @@ class _ImageViewerPageState extends ConsumerState<ImageViewerPage>
                                   iconSize: 18,
                                 ),
                               ],
-                            ],
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-          ],
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
-    );
+    ],
+  ),
+);
   }
 
   Widget _dockButton(
@@ -3511,4 +3811,30 @@ class _DesktopThumbTileState extends State<_DesktopThumbTile> {
       ),
     );
   }
+}
+
+/// 路由退出提交后同步屏蔽飞行覆盖层上的输入事件，避免拦截底页交互。
+class _RouteInputGate extends SingleChildRenderObjectWidget {
+  const _RouteInputGate({required this.route, required super.child});
+
+  final ModalRoute<dynamic> route;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RouteInputRender(route);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RouteInputRender).route = route;
+  }
+}
+
+class _RouteInputRender extends RenderProxyBox {
+  _RouteInputRender(this.route);
+
+  ModalRoute<dynamic> route;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      route.isActive && super.hitTest(result, position: position);
 }

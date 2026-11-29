@@ -28,6 +28,7 @@ import '../services/discourse/discourse_service.dart';
 import '../services/discourse_cache_manager.dart';
 import '../services/emoji_handler.dart';
 import '../services/highlighter_service.dart';
+import '../services/image_decode_spec_memo.dart';
 import '../services/media_compat_service.dart';
 import '../services/toast_service.dart';
 import '../utils/discourse_url_parser.dart';
@@ -1870,6 +1871,13 @@ class _MermaidBlockState extends State<_MermaidBlock> {
     final imageUrl = onInk
         ? _buildMermaidInkUrl(widget.code, isDark)
         : _buildKrokiUrl(widget.code, isDark);
+    final previewProvider = ImageDecodeSpecMemo.remember(
+      imageUrl,
+      BlobImageProvider(
+        imageUrl,
+        bucket: BlobImageCache.externalBucket,
+      ),
+    );
     return GestureDetector(
       onTap: () {
         // 点图 = 位图查看器(手势/保存/分享体验成熟)。高清:ink 可达时
@@ -1878,16 +1886,18 @@ class _MermaidBlockState extends State<_MermaidBlock> {
         final hdUrl = onInk
             ? _buildMermaidInkUrl(widget.code, isDark, width: 2000)
             : imageUrl;
-        ImageViewerPage.open(context, hdUrl, enableShare: true);
+        ImageViewerPage.open(
+          context,
+          hdUrl,
+          thumbnailUrl: imageUrl,
+          enableShare: true,
+        );
       },
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Image(
           key: ValueKey('$imageUrl-$_retryCount'),
-          image: BlobImageProvider(
-            imageUrl,
-            bucket: BlobImageCache.externalBucket,
-          ),
+          image: previewProvider,
           fit: BoxFit.contain,
           gaplessPlayback: true,
           frameBuilder: (context, child, frame, wasSync) {
