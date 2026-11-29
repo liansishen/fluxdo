@@ -9,26 +9,8 @@
 #include "flutter_window.h"
 #include "utils.h"
 
-// 深链启动(discourse:// / fluxdo://)时把 URL 转发给已运行实例并退出,
-// 避免为一次授权回调开出第二个窗口(app_links 官方集成方式)。
-// 仅对携带 scheme 链接的启动生效,普通启动的多开行为不变。
-// 窗口标题固定为下方 Create 的 L"CFluxDo",Dart 侧无 setTitle 调用。
-static bool SendAppLinkToInstance(const wchar_t* command_line) {
-  if (command_line == nullptr ||
-      (::wcsstr(command_line, L"discourse://") == nullptr &&
-       ::wcsstr(command_line, L"fluxdo://") == nullptr)) {
-    return false;
-  }
-
-  HWND hwnd = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"CFluxDo");
-  if (hwnd == nullptr) {
-    return false;
-  }
-
-  // 把本进程命令行里的链接派发给该窗口(app_links 插件接收)
-  SendAppLink(hwnd);
-
-  // 把已运行实例带回前台
+// 将已运行实例窗口恢复并带回前台，供深链唤醒与单实例保护共用。
+static void FocusWindow(HWND hwnd) {
   WINDOWPLACEMENT place = {sizeof(WINDOWPLACEMENT)};
   ::GetWindowPlacement(hwnd, &place);
   switch (place.showCmd) {
@@ -43,6 +25,28 @@ static bool SendAppLinkToInstance(const wchar_t* command_line) {
       break;
   }
   ::SetForegroundWindow(hwnd);
+}
+
+// 深链启动(discourse:// / fluxdo://)时把 URL 转发给已运行实例并退出,
+// 避免为一次授权回调开出第二个窗口(app_links 官方集成方式)。
+// 普通启动现已启用单实例互斥锁唤醒已有窗口，防止多开并发触发 429 熔断或互踩 Cookie；
+// 站点切换重启(--fluxdo-site-restart-parent=)会在等待旧进程退出释放互斥锁后再获取锁。
+// 窗口标题固定为下方 Create 的 L"CFluxDo",Dart 侧无 setTitle 调用。
+static bool SendAppLinkToInstance(const wchar_t* command_line) {
+  if (command_line == nullptr ||
+      (::wcsstr(command_line, L"discourse://") == nullptr &&
+       ::wcsstr(command_line, L"fluxdo://") == nullptr)) {
+    return false;
+  }
+
+  HWND hwnd = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"CFluxDo");
+  if (hwnd == nullptr) {
+    return false;
+  }
+
+  // 把本进程命令行里的链接派发给该窗口(app_links 插件接收)
+  SendAppLink(hwnd);
+  FocusWindow(hwnd);
   return true;
 }
 
@@ -74,6 +78,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_SUCCESS;
   }
 
+  // 单实例保护：同一用户会话内已有实例在跑时，唤醒现有窗口后退出。
+  HANDLE single_instance_mutex = ::CreateMutexW(
+      nullptr, FALSE, L"Local\\com.github.molchuan.cfluxdo.single_instance");
+  if (single_instance_mutex != nullptr &&
+      ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"CFluxDo");
+    if (existing != nullptr) {
+      FocusWindow(existing);
+    }
+    ::CloseHandle(single_instance_mutex);
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -95,6 +112,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!window.Create(L"CFluxDo", origin, size)) {
     MessageBoxW(nullptr, L"应用初始化失败，无法创建 Flutter 窗口。请重新启动应用。",
                 L"CFluxDo", MB_OK | MB_ICONERROR);
+    if (single_instance_mutex != nullptr) {
+      ::CloseHandle(single_instance_mutex);
+    }
+    ::CoUninitialize();
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
@@ -106,5 +127,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
+  if (single_instance_mutex != nullptr) {
+    ::CloseHandle(single_instance_mutex);
+  }
   return EXIT_SUCCESS;
 }

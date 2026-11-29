@@ -206,5 +206,6 @@
   "vpnToggle_probeUnreachable": "實測：系統網路連不上論壇，保持連線加速",
   "vpnToggle_probing": "正在檢測系統網路能否直連論壇…",
   "vpnToggle_recheck": "重新檢測",
-  "vpnToggle_pausedAccelProbe": "連線加速已暫停，網路不能直連論壇時自動恢復"
+  "vpnToggle_pausedAccelProbe": "連線加速已暫停，網路不能直連論壇時自動恢復",
+  "vpnToggle_sameOriginKept": "App 和內建網頁仍經本機同源閘道送出（不做 DoH 與節點優選，DNS 和線路隨系統網路 / VPN）"
 }

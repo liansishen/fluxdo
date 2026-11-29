@@ -173,12 +173,8 @@ class BookmarksNotifier extends AsyncNotifier<List<Topic>> {
 
     _orderedIds = await _repo.idsOrderedByUpdated(username);
 
-    // 数据保鲜交给全局同步控制器:节流/全量判定/失败态都在它那边,
-    // 这里只是"提示可以考虑同步",不 await、不影响本地首屏。
-    unawaited(
-      ref.read(bookmarkSyncControllerProvider.notifier).ensureFreshness(),
-    );
-
+    // 书签后台对账改由 BookmarksPage 在实际激活展示时触发，避免 IndexedStack
+    // 冷启动后台预构建或纯读取本地列表时连带发起多页远端请求。
     return _hydrateFirstPage(username);
   }
 

@@ -170,6 +170,7 @@ class WebViewCookiePriming {
       var skippedEmpty = 0;
       var skippedExpired = 0;
       var skippedRaceRemoved = 0;
+      final attemptedNames = <String>{};
       final mismatched = <String, int>{};
       for (final initialCookie in jarCookies) {
         if (initialCookie.value.isEmpty) {
@@ -185,13 +186,11 @@ class WebViewCookiePriming {
         // Partitioned 属性,把 CF 原生的分区 cookie 复制成一枚非分区副本
         // → WebView 存储出现双变体(browser 侧从不会有)。因此回灌一律
         // 跳过 cf_clearance,WebView 里永远只有 CF 自己写的那份。
-        if (initialCookie.name == 'cf_clearance') {
-          continue;
-        }
+        //
         // CF 挑战平台的诊断 cookie（cf_chl_rc_i / cf_chl_rc_ni / cf_chl_rc_m 等）同理：
         // 只由 CF 在 WebView 里写，回灌会复制出第二个变体、怎么删都删不掉，每轮
         // priming 白白卡 4～10 秒还记一次失败（2026-11 用户日志）。原生侧也用不到它们
-        if (_isChallengePlatformCookie(initialCookie.name)) {
+        if (shouldSkipPrimingCookie(initialCookie.name)) {
           continue;
         }
         // _t 只在对账有明确结论时重灌（见 1.5）。
@@ -251,6 +250,7 @@ class WebViewCookiePriming {
           continue;
         }
         final writtenCookie = writeResult.cookie ?? writeCookie;
+        attemptedNames.add(writtenCookie.name);
         if (writeResult.written) injected++;
 
         // c) verify 是否恰好 1 条
@@ -290,18 +290,22 @@ class WebViewCookiePriming {
       }
 
       // 4. verify pass (信息汇总, 不影响 _isPrimed)
-      // 用 jar 最新状态 (而非 T0 快照) 避免把"期间被外部删除"误报为 missing
+      // 用 jar 最新状态与本轮实际尝试写入的 name 集合求交集，既避免把"期间被外部删除"
+      // 误报为 missing，也避免把故意跳过的 cf_clearance / cf_chl_* / 未决 _t 或并发新进
+      // 的 cookie 算作缺失。
       var verified = 0;
       final missingNames = <String>[];
       final currentJar = await _jar.loadCanonicalCookiesForRequest(uri);
-      for (final cookie in currentJar) {
-        if (cookie.value.isEmpty || _isExpired(cookie)) continue;
-        if (_isChallengePlatformCookie(cookie.name)) continue;
-        final count = await _writer.countCookiesByName(url, cookie.name);
+      final namesToVerify = selectCookieNamesToVerify(
+        currentJar: currentJar,
+        attemptedNames: attemptedNames,
+      );
+      for (final name in namesToVerify) {
+        final count = await _writer.countCookiesByName(url, name);
         if (count >= 1) {
           verified++;
         } else {
-          missingNames.add(cookie.name);
+          missingNames.add(name);
         }
       }
 
@@ -415,6 +419,34 @@ class WebViewCookiePriming {
       attempts: _variantCleanupMaxAttempts,
       cookie: cookie,
     );
+  }
+
+  /// 判断某 cookie 是否应由 WebView 单独管理、不在 priming 阶段从 jar 回灌。
+  @visibleForTesting
+  static bool shouldSkipPrimingCookie(String name) =>
+      name == 'cf_clearance' || _isChallengePlatformCookie(name);
+
+  /// 筛选 priming verify 阶段应校验的 cookie 名称（去重并保持首次出现顺序）。
+  @visibleForTesting
+  static List<String> selectCookieNamesToVerify({
+    required Iterable<CanonicalCookie> currentJar,
+    required Set<String> attemptedNames,
+    DateTime? now,
+  }) {
+    final checkTime = now ?? DateTime.now();
+    final seen = <String>{};
+    final result = <String>[];
+    for (final cookie in currentJar) {
+      if (cookie.value.isEmpty) continue;
+      final expiresAt = cookie.expiresAt;
+      if (expiresAt != null && expiresAt.isBefore(checkTime)) continue;
+      if (shouldSkipPrimingCookie(cookie.name)) continue;
+      if (!attemptedNames.contains(cookie.name)) continue;
+      if (seen.add(cookie.name)) {
+        result.add(cookie.name);
+      }
+    }
+    return result;
   }
 
   bool _isExpired(CanonicalCookie cookie) {

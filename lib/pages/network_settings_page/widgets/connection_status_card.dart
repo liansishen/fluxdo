@@ -217,6 +217,9 @@ class _ConnectionStatusCardState extends State<ConnectionStatusCard> {
         tone = _Tone.warning;
         title = l10n.netStatus_accelOff;
         details.add(l10n.netStatus_accelOffHint);
+        if (service.sameOriginOnlyGateway && service.proxyService.isRunning) {
+          details.add(l10n.netStatus_sameOriginKept);
+        }
         // VPN 接管期间开关只记「断开后开不开」，这里不给直接开启的按钮
         if (!vpnLocked) {
           action = _actionButton(

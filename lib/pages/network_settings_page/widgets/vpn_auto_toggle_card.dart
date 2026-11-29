@@ -256,9 +256,11 @@ class VpnAutoToggleCard extends StatelessWidget {
               ? S.current.vpnToggle_pausedAccelProbe
               : S.current.vpnToggle_pausedAccel)
         : S.current.vpnToggle_pausedProxy;
-    // 加速让路后安卓仍为浏览器指纹起本机网关，说一声，免得以为 App 完全不经网关
+    // 加速让路后安卓仍为浏览器指纹起本机网关，桌面端仍保留同源本地网关，说一声免得误解
     if (NetworkSettingsService.instance.fingerprintOnlyGateway) {
       return '$paused\n${S.current.vpnToggle_fingerprintKept}';
+    } else if (NetworkSettingsService.instance.sameOriginOnlyGateway) {
+      return '$paused\n${S.current.vpnToggle_sameOriginKept}';
     }
     return paused;
   }

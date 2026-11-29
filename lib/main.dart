@@ -1614,8 +1614,12 @@ class _MainPageState extends ConsumerState<MainPage>
     try {
       final user = ref.read(currentUserProvider).value;
       if (user != null) {
-        // 先启动前台服务，确保进程不被杀死
-        await BackgroundNotificationService().enable(user.id);
+        // 先启动前台服务，确保进程不被杀死；保活异常不能阻断后续切后台轮询。
+        try {
+          await BackgroundNotificationService().enable(user.id);
+        } catch (e) {
+          debugPrint('[MainPage] 启动后台保活失败: $e');
+        }
       }
       // 服务就绪后再切换轮询模式
       MessageBusService().enterBackgroundMode();

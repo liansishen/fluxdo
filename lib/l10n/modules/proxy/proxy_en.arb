@@ -127,5 +127,6 @@
   "vpnToggle_probeUnreachable": "Tested: the system network can't reach the forum, so acceleration stays on",
   "vpnToggle_probing": "Checking whether the system network reaches the forum…",
   "vpnToggle_recheck": "Check again",
-  "vpnToggle_pausedAccelProbe": "Acceleration is paused and comes back when the network can't reach the forum directly"
+  "vpnToggle_pausedAccelProbe": "Acceleration is paused and comes back when the network can't reach the forum directly",
+  "vpnToggle_sameOriginKept": "App and built-in browser requests still go through the local gateway for consistent connections (no DoH or node selection; DNS and routing follow the system network / VPN)"
 }

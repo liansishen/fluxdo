@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../services/discourse_cache_manager.dart';
+import '../../services/image_decode_spec_memo.dart';
 import '../../services/sticker_thumbnail_provider.dart';
 import 'animation_visibility.dart';
 
@@ -92,7 +93,10 @@ class CachedImage extends StatelessWidget {
         ? (memCacheWidth ?? memCacheHeight)!
         : null;
 
-    final provider = _resolveProvider(hasTargetSize, targetSize);
+    final provider = ImageDecodeSpecMemo.remember(
+      url,
+      _resolveProvider(hasTargetSize, targetSize),
+    );
 
     final image = Image(
       image: provider,

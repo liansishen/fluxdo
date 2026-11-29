@@ -14,6 +14,7 @@ import 'adaptive_navigation.dart';
 import 'category_shortcuts.dart';
 import '../topic/category_tab_manager_sheet.dart';
 import '../topic/category_drawer.dart';
+import '../common/hero_image.dart';
 import '../../utils/platform_utils.dart';
 import '../../theme/mojian_theme.dart';
 import '../../theme/vscode_theme.dart';
@@ -186,30 +187,65 @@ class AdaptiveScaffold extends ConsumerWidget {
                 // 若按条件插拔 Material,body 链型变化会把整棵页面子树
                 // (含平行视界容器/切换动画 State)连根重建——退栈动画
                 // 直接丢失,只剩瞬切。
-                child: Material(
-                  type: useAcrylicRail
-                      ? MaterialType.canvas
-                      : MaterialType.transparency,
-                  color: useAcrylicRail
-                      ? Theme.of(context).colorScheme.surface
-                      : null,
-                  // 手机上站点切换不再独占 body 上方一行（换站是低频操作，常驻
-                  // 一行白占所有 tab 的顶部高度）：入口收进首页工具栏和「我的」
-                  // 页顶栏，状态栏 inset 原样交给各页自己的顶栏处理。
-                  // extendBody 注入的底栏 inset 走 MediaQuery，Column 不影响它
-                  // （首页 FAB、列表尾部靠它让位）。
-                  // VS Code 风格在 body 下面多一条状态栏；Column 常驻，切换风格时
-                  // body 在子树里的位置不变，页面不重建。
-                  child: VscodeReaderStatusHost(
-                    child: Column(
-                      // 和原来直接放 body 一样给满宽度，不依赖页面自己撑开
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: body),
-                        if (isVscode) const VscodeStatusBar(),
-                      ],
-                    ),
-                  ),
+                child: Builder(
+                  builder: (bodyContext) {
+                    final bottomBarExtent =
+                        showRail || hideNavigationRail || hideBottomNavigation
+                        ? 0.0
+                        : MediaQuery.of(bodyContext).padding.bottom;
+                    return HeroClipInsetsScope(
+                      insetsBuilder: () {
+                        if (bottomBarExtent <= 0 || !bodyContext.mounted) {
+                          return EdgeInsets.zero;
+                        }
+                        final container = ProviderScope.containerOf(
+                          bodyContext,
+                          listen: false,
+                        );
+                        final hideBarOnScroll = container
+                            .read(preferencesProvider)
+                            .hideBarOnScroll;
+                        final barVisibility = container.read(
+                          barVisibilityProvider,
+                        );
+                        final visibility =
+                            (selectedIndex == 0 && hideBarOnScroll) ||
+                                barVisibility == 0.0
+                            ? barVisibility
+                            : 1.0;
+                        final visibleExtent =
+                            bottomBarExtent * visibility.clamp(0.0, 1.0);
+                        return visibleExtent > 0
+                            ? EdgeInsets.only(bottom: visibleExtent)
+                            : EdgeInsets.zero;
+                      },
+                      child: Material(
+                        type: useAcrylicRail
+                            ? MaterialType.canvas
+                            : MaterialType.transparency,
+                        color: useAcrylicRail
+                            ? Theme.of(context).colorScheme.surface
+                            : null,
+                        // 手机上站点切换不再独占 body 上方一行（换站是低频操作，常驻
+                        // 一行白占所有 tab 的顶部高度）：入口收进首页工具栏和「我的」
+                        // 页顶栏，状态栏 inset 原样交给各页自己的顶栏处理。
+                        // extendBody 注入的底栏 inset 走 MediaQuery，Column 不影响它
+                        // （首页 FAB、列表尾部靠它让位）。
+                        // VS Code 风格在 body 下面多一条状态栏；Column 常驻，切换风格时
+                        // body 在子树里的位置不变，页面不重建。
+                        child: VscodeReaderStatusHost(
+                          child: Column(
+                            // 和原来直接放 body 一样给满宽度，不依赖页面自己撑开
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: body),
+                              if (isVscode) const VscodeStatusBar(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],

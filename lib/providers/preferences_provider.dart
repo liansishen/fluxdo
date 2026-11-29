@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/composer_tool_defaults.dart';
+import '../models/ocr_engine_preference.dart';
 import '../models/topic_card_style.dart';
 import '../models/translation_engine.dart';
 import '../models/vscode_body_style.dart';
@@ -361,6 +362,9 @@ class AppPreferences {
   /// 看图页免点按钮直接划选文字（桌面端静默识别后左键拖选，移动端长按文字直达）
   final bool imageDirectTextSelect;
 
+  /// 图片文字识别引擎偏好（macOS / iOS 默认系统 Vision 引擎，可切回 PP-OCR 离线模型）
+  final OcrEnginePreference ocrEngine;
+
   AppPreferences({
     required this.autoPanguSpacing,
     required this.displayPanguSpacing,
@@ -436,6 +440,7 @@ class AppPreferences {
     this.vscodeCodeLanguage = VscodeCodeLanguage.java,
     this.emojiStyle = EmojiHandler.defaultPreference,
     this.imageDirectTextSelect = true,
+    this.ocrEngine = OcrEnginePreference.system,
   });
 
   AppPreferences copyWith({
@@ -513,6 +518,7 @@ class AppPreferences {
     VscodeCodeLanguage? vscodeCodeLanguage,
     String? emojiStyle,
     bool? imageDirectTextSelect,
+    OcrEnginePreference? ocrEngine,
   }) {
     return AppPreferences(
       autoPanguSpacing: autoPanguSpacing ?? this.autoPanguSpacing,
@@ -618,6 +624,7 @@ class AppPreferences {
       emojiStyle: emojiStyle ?? this.emojiStyle,
       imageDirectTextSelect:
           imageDirectTextSelect ?? this.imageDirectTextSelect,
+      ocrEngine: ocrEngine ?? this.ocrEngine,
     );
   }
 }
@@ -726,6 +733,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _emojiStyleKey = 'pref_emoji_style';
   static const String _imageDirectTextSelectKey =
       'pref_image_direct_text_select';
+  static const String _ocrEngineKey = 'pref_ocr_engine';
 
   PreferencesNotifier(this._prefs)
     : super(
@@ -869,6 +877,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
               EmojiHandler.defaultPreference,
           imageDirectTextSelect:
               _prefs.getBool(_imageDirectTextSelectKey) ?? true,
+          ocrEngine: OcrEnginePreference.parse(_prefs.getString(_ocrEngineKey)),
         ),
       ) {
     // 首次迁移即固定服务，避免新用户开启翻译后被识别成旧版 AI 用户。
@@ -1380,6 +1389,12 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     await _prefs.setStringList(_editorToolbarToolsKey, deduped);
   }
 
+  /// 图片文字识别引擎偏好（macOS / iOS 可在系统 Vision 与离线 PP-OCR 之间切换）
+  Future<void> setOcrEngine(OcrEnginePreference engine) async {
+    if (state.ocrEngine == engine) return;
+    state = state.copyWith(ocrEngine: engine);
+    await _prefs.setString(_ocrEngineKey, engine.name);
+  }
   void _syncSchedulerConfig() {
     RequestSchedulerConfig.maxConcurrent = state.maxConcurrent;
     RequestSchedulerConfig.maxPerWindow = state.maxPerWindow;

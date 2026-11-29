@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../network_logger.dart';
@@ -325,7 +325,7 @@ class DohProxyService {
         final mode = enableDoh
             ? 'DoH 网关'
             : gatewayMode
-            ? '浏览器指纹网关（不开 DoH）'
+            ? (browserTls ? '浏览器指纹网关（不开 DoH）' : '本地同源网关（不开 DoH/优选）')
             : '纯上游代理';
         NetworkLogger.log('[DOH] 使用 FFI 启动代理，模式: $mode');
 
@@ -1464,6 +1464,34 @@ List<Map<String, Object>> _publicDohList(Object? value) {
       .toList();
 }
 
+/// 在本地代理刚停止后优先尝试复绑原端口；若旧 TcpListener 异步释放尚未完成，
+/// 按短间隔重试若干次后再退回系统分配新端口，避免桌面端 WebView2 因端口漂移被迫重启。
+@visibleForTesting
+int startFfiWithPreferredPortRetry({
+  required int preferredPort,
+  required int Function(int port) startAttempt,
+  void Function(Duration delay)? sleepFn,
+  int maxPreferredRetries = 6,
+  Duration retryDelay = const Duration(milliseconds: 50),
+}) {
+  if (preferredPort <= 0) {
+    return startAttempt(0);
+  }
+  var resultPort = startAttempt(preferredPort);
+  if (resultPort > 0) {
+    return resultPort;
+  }
+  final wait = sleepFn ?? sleep;
+  for (var attempt = 0; attempt < maxPreferredRetries; attempt++) {
+    wait(retryDelay);
+    resultPort = startAttempt(preferredPort);
+    if (resultPort > 0) {
+      return resultPort;
+    }
+  }
+  return startAttempt(0);
+}
+
 void _ffiIsolateEntry(SendPort mainSendPort) {
   final port = ReceivePort();
   mainSendPort.send(port.sendPort);
@@ -1487,7 +1515,7 @@ void _ffiIsolateEntry(SendPort mainSendPort) {
             (message['echDnsPolicy'] as Map).cast<String, dynamic>(),
           );
           final portValue = message['port'] as int? ?? 0;
-          final preferredPort = message['preferredPort'] as int? ?? 0;
+          final preferredPort = portValue > 0 ? portValue : 0;
           final enableDoh = message['enableDoh'] as bool? ?? true;
           final gatewayMode = message['gatewayMode'] as bool? ?? false;
           final h2Mitm = message['h2Mitm'] as bool? ?? false;
@@ -1529,8 +1557,8 @@ void _ffiIsolateEntry(SendPort mainSendPort) {
           final fingerprintCachePath =
               message['fingerprintCachePath'] as String?;
           final webviewUserAgent = message['webviewUserAgent'] as String?;
-          var resultPort = DohProxyFfi.instance.start(
-            port: portValue,
+          int invokeStart(int targetPort) => DohProxyFfi.instance.start(
+            port: targetPort,
             enableDoh: enableDoh,
             gatewayMode: gatewayMode,
             preferIpv6: preferIpv6,
@@ -1572,51 +1600,10 @@ void _ffiIsolateEntry(SendPort mainSendPort) {
             fingerprintCachePath: fingerprintCachePath,
             webviewUserAgent: webviewUserAgent,
           );
-          if (resultPort <= 0 && preferredPort != 0) {
-            resultPort = DohProxyFfi.instance.start(
-              port: 0,
-              enableDoh: enableDoh,
-              gatewayMode: gatewayMode,
-              preferIpv6: preferIpv6,
-              ipv6Auto: ipv6Auto,
-              dohServer: dohServer,
-              dohServerEch: dohServerEch,
-              dohBootstrapIps: dohBootstrapIps,
-              dohEchBootstrapIps: dohEchBootstrapIps,
-              dohAuthToken: dohAuthToken,
-              dohEchAuthToken: dohEchAuthToken,
-              serverIp: serverIp,
-              upstreamProtocol: upstreamProtocol,
-              upstreamHost: upstreamHost,
-              upstreamPort: upstreamPort,
-              upstreamUsername: upstreamUsername,
-              upstreamPassword: upstreamPassword,
-              upstreamCipher: upstreamCipher,
-              caCertPem: caCertPem,
-              caKeyPem: caKeyPem,
-              mitmConnect: mitmConnect,
-              h2Mitm: h2Mitm,
-              echDnsPolicy: policy,
-              dohRoutesUrl: dohRoutesUrl,
-              dohRouteTableJson: dohRouteTableJson,
-              dohNodeListJson: dohNodeListJson,
-              selectMode: selectMode,
-              selectStateJson: selectStateJson,
-              customNodes: customNodes,
-              shareMeasurements: shareMeasurements,
-              atlasRoutesUrl: atlasRoutesUrl,
-              publicDoh: publicDoh,
-              reportUrl: reportUrl,
-              reportBearer: reportBearer,
-              extraCoveredHosts: extraCoveredHosts,
-              appVersion: appVersion,
-              networkSig: networkSig,
-              preconnectHosts: preconnectHosts,
-              browserTls: browserTls,
-              fingerprintCachePath: fingerprintCachePath,
-              webviewUserAgent: webviewUserAgent,
-            );
-          }
+          final resultPort = startFfiWithPreferredPortRetry(
+            preferredPort: preferredPort,
+            startAttempt: invokeStart,
+          );
           if (resultPort <= 0) {
             final details = StringBuffer('Rust 代理启动返回 $resultPort');
             details.write('，端口=$portValue');
