@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:app_icons/app_icons.dart';
 import 'package:flutter/services.dart';
 
+import '../../models/display_effect_level.dart';
+
 /// 径向菜单项（图标 + 标签 + 选中回调）
 class RadialMenuItem {
   const RadialMenuItem({
@@ -450,18 +452,21 @@ class _RadialMenuOverlayState extends State<RadialMenuOverlay>
               : Curves.easeOutBack.transform(raw).clamp(0.0, 1.0);
           // tooltip / 背景使用线性 t（避免 easeOutBack 的过冲让它跳动）
           final fadeT = raw;
+          final dimLayer = ColoredBox(
+            color: Colors.black.withValues(alpha: _maxDim * fadeT),
+          );
           return Stack(
             children: [
               Positioned.fill(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: _maxBlur * fadeT,
-                    sigmaY: _maxBlur * fadeT,
-                  ),
-                  child: ColoredBox(
-                    color: Colors.black.withValues(alpha: _maxDim * fadeT),
-                  ),
-                ),
+                child: DisplayEffectRuntime.current.allowBackdropBlur
+                    ? BackdropFilter(
+                        filter: ImageFilter.blur(
+                          sigmaX: _maxBlur * fadeT,
+                          sigmaY: _maxBlur * fadeT,
+                        ),
+                        child: dimLayer,
+                      )
+                    : dimLayer,
               ),
               for (int i = 0; i < items.length; i++)
                 _buildItem(context, i, items[i], t, fadeT),

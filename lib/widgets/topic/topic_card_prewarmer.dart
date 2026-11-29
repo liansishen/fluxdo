@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../models/category.dart';
+import '../../models/display_effect_level.dart';
 import '../../models/topic.dart';
 import '../../models/topic_card_style.dart';
 import '../../services/discourse_cache_manager.dart';
@@ -71,16 +72,19 @@ class _CardPrewarmScopeState<T> extends State<CardPrewarmScope<T>> {
 
   static const int _budgetMicros = 4000;
 
-  /// 预热规模上限:TopicCardLayout 全局 LRU 上限 500(满了清一半),
-  /// 多页 load more 后列表可达数百条,不设限的全列表预热会把在屏项
-  /// 从缓存里冲掉(不破坏正确性 —— 下次 obtain 重建,但白费预热)。
-  /// 300 = 覆盖十几屏的余量,同时给其他列表页留出共享空间。
-  static const int _maxWarmCount = 300;
-
   @override
   Widget build(BuildContext context) {
-    if (kUsePaintedTopicCard && widget.signature != _lastSignature) {
-      _lastSignature = widget.signature;
+    final policy = DisplayEffectRuntime.current;
+    if (!policy.allowCardPrewarm) {
+      _generation++;
+      _pendingWarmUp?.cancel();
+      _pendingWarmUp = null;
+      _lastSignature = null;
+      return widget.child;
+    }
+    final signature = (widget.signature, policy.level);
+    if (kUsePaintedTopicCard && signature != _lastSignature) {
+      _lastSignature = signature;
       _restart();
     }
     return widget.child;
@@ -98,35 +102,49 @@ class _CardPrewarmScopeState<T> extends State<CardPrewarmScope<T>> {
     _pendingWarmUp?.cancel();
     _pendingWarmUp = null;
     final generation = ++_generation;
-    if (widget.items.isEmpty) return;
+    if (widget.items.isEmpty || !DisplayEffectRuntime.current.allowCardPrewarm) {
+      return;
+    }
     var index = 0;
     bool canceled() => !mounted || generation != _generation;
 
     void step() {
       if (canceled()) return;
+      final policy = DisplayEffectRuntime.current;
+      if (!policy.allowCardPrewarm) return;
       final items = widget.items;
-      final limit = items.length < _maxWarmCount ? items.length : _maxWarmCount;
+      final cap = policy.cardPrewarmMaxCount;
+      final limit = items.length < cap ? items.length : cap;
       final stopwatch = Stopwatch()..start();
       final baked = <TopicCardLayout>[];
-      while (index < limit && stopwatch.elapsedMicroseconds < _budgetMicros) {
-        final item = items[index++];
-        final buildsBefore = TopicCardLayout.layoutBuildCount;
-        final layout = widget.warmItem(context, item);
-        if (layout == null) continue;
-        // 命中项 = O(1) 查表,免费;图片也早已在途/在缓存,跳过
-        if (TopicCardLayout.layoutBuildCount == buildsBefore) continue;
-        baked.add(layout);
-        // 排版就绪后顺带预解码头像/标题 emoji:首见帧连图一起同步画,
-        // 消掉灰底占位 → markNeedsPaint 补画的闪变
-        final avatarUrl = layout.avatarUrl;
-        if (avatarUrl != null) {
-          TopicCardImages.prewarm(avatarUrl);
+      try {
+        while (index < limit && stopwatch.elapsedMicroseconds < _budgetMicros) {
+          final item = items[index++];
+          final buildsBefore = TopicCardLayout.layoutBuildCount;
+          final layout = widget.warmItem(context, item);
+          if (layout == null) continue;
+          // 命中项 = O(1) 查表,免费;图片也早已在途/在缓存,跳过
+          if (TopicCardLayout.layoutBuildCount == buildsBefore) continue;
+          layout.retain();
+          baked.add(layout);
+          // 排版就绪后顺带预解码头像/标题 emoji:首见帧连图一起同步画,
+          // 消掉灰底占位 → markNeedsPaint 补画的闪变
+          final avatarUrl = layout.avatarUrl;
+          if (avatarUrl != null) {
+            TopicCardImages.prewarm(avatarUrl);
+          }
+          for (final (_, url) in layout.titleEmojis) {
+            TopicCardImages.prewarm(url, bucket: BlobImageCache.emojiBucket);
+          }
         }
-        for (final (_, url) in layout.titleEmojis) {
-          TopicCardImages.prewarm(url, bucket: BlobImageCache.emojiBucket);
+        if (policy.allowGlyphPrebake) {
+          _bakeGlyphs(baked);
+        }
+      } finally {
+        for (final layout in baked) {
+          layout.release();
         }
       }
-      _bakeGlyphs(baked);
       if (index < limit) {
         _pendingWarmUp = scheduleIdleTask(step, isCanceled: canceled);
       }

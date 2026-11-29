@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/s.dart';
+import '../../models/display_effect_level.dart';
 import '../../models/shortcut_binding.dart';
 import '../../providers/preferences_provider.dart';
 import '../../providers/shortcut_provider.dart';
@@ -127,17 +128,19 @@ class ImageLiftMenu {
     final contentAspect = rawRect.width / rawRect.height;
 
     // 模糊偏好与底部弹框同口径(dialog_utils._isBlurEnabled)。
-    bool enableBlur = true;
+    bool enableBlur = DisplayEffectRuntime.current.allowBackdropBlur;
     ShortcutSurfaceRegistryNotifier? shortcutRegistry;
     Object? shortcutOwner;
     try {
+      final prefs = ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(preferencesProvider);
       enableBlur =
-          ProviderScope.containerOf(
-            context,
-            listen: false,
-          ).read(preferencesProvider).dialogBlur;
+          prefs.displayEffectPolicy.allowBackdropBlur && prefs.dialogBlur;
     } catch (_) {
-      // 无 ProviderScope 环境(测试等)回退默认开。
+      // 无 ProviderScope 环境(测试等)按全局显示效果策略回退。
+      enableBlur = DisplayEffectRuntime.current.allowBackdropBlur;
     }
     try {
       // 快捷键 surface:挂源页面路由(registry 按「路由精确匹配 + 注册

@@ -2,6 +2,7 @@ import 'package:common_ui/common_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:app_icons/app_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../models/display_effect_level.dart';
 import '../../models/shortcut_binding.dart';
 import '../../l10n/s.dart';
 import '../../providers/discourse_providers.dart';
@@ -129,12 +130,28 @@ class _SidebarNotificationPanelState
   bool _wasVisible = false;
   DynamicContentSuspensionLease? _dynamicContentLease;
 
+  Duration _panelDuration() {
+    final policy = DisplayEffectRuntime.current;
+    if (policy.disablePageTransitions) return Duration.zero;
+    if (policy.useLightweightPageTransitions) {
+      return const Duration(milliseconds: 140);
+    }
+    return const Duration(milliseconds: 250);
+  }
+
+  void _syncPanelDuration() {
+    final next = _panelDuration();
+    if (_animController.duration != next) {
+      _animController.duration = next;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
+      duration: _panelDuration(),
     );
     _animation = CurvedAnimation(
       parent: _animController,
@@ -227,16 +244,26 @@ class _SidebarNotificationPanelState
   void _onVisibilityChanged() {
     final isVisible = NotificationQuickPanel._visible.value;
     if (isVisible && !_wasVisible) {
+      _syncPanelDuration();
       // 在入场动画开始前先暂停底层动态内容，避免首个模糊帧就与帖子动画、
       // WebView 纹理提交争抢 UI/raster 线程。
       _acquireDynamicContentSuspension();
-      _animController.forward();
+      if (_animController.duration == Duration.zero) {
+        _animController.value = 1.0;
+      } else {
+        _animController.forward();
+      }
       _shortcutSurfaceBinding.register(
         context,
         onClose: NotificationQuickPanel.dismiss,
       );
     } else if (!isVisible && _wasVisible) {
-      _animController.reverse();
+      _syncPanelDuration();
+      if (_animController.duration == Duration.zero) {
+        _animController.value = 0.0;
+      } else {
+        _animController.reverse();
+      }
       _shortcutSurfaceBinding.clear();
     }
     _wasVisible = isVisible;
@@ -296,10 +323,12 @@ class _SidebarNotificationPanelState
           return const SizedBox.shrink();
         }
 
-        final dialogBlur = ProviderScope.containerOf(
+        final prefs = ProviderScope.containerOf(
           context,
           listen: false,
-        ).read(preferencesProvider).dialogBlur;
+        ).read(preferencesProvider);
+        final dialogBlur =
+            prefs.displayEffectPolicy.allowBackdropBlur && prefs.dialogBlur;
         final barrierColor = dialogBlur
             ? blurBarrierColor(Theme.of(context).brightness)
             : Colors.black26;

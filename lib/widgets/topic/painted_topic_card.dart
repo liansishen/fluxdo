@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 
 import '../../services/discourse_cache_manager.dart';
 import '../../services/emoji_handler.dart';
@@ -222,14 +223,20 @@ class _RenderTopicCard extends RenderBox
     required _CardRegion region,
   }) : _layout = layout,
        _paintStaticAvatar = paintStaticAvatar,
-       _region = region;
+       _region = region {
+    _layout.retain();
+  }
 
   TopicCardLayout _layout;
   int _seenRevision = 0;
   set layoutData(TopicCardLayout v) {
     if (identical(_layout, v) && _seenRevision == v.revision) return;
     TopicCardImages.releaseRequester(this);
-    _layout = v;
+    if (!identical(_layout, v)) {
+      v.retain();
+      _layout.release();
+      _layout = v;
+    }
     _seenRevision = v.revision;
     markNeedsLayout();
   }
@@ -329,13 +336,15 @@ class _RenderTopicCard extends RenderBox
 
   @override
   void dispose() {
+    _layout.release();
     _clipHandle.layer = null;
     super.dispose();
   }
 
   void _paintCard(PaintingContext context, Offset offset) {
-    final canvas = context.canvas;
     final l = _layout;
+    if (l.isDisposed) return;
+    final canvas = context.canvas;
 
     // 墨笺行底细线仅在完整画布或下段绘制。
     final sep = l.separatorColor;
@@ -513,7 +522,70 @@ class TopicCardImages {
 
   static final Map<String, ui.Image> _images = {};
   static final Map<String, Set<RenderObject>> _waiters = {};
-  static const int _cap = 400;
+  static int _cap = 250;
+
+  @visibleForTesting
+  static int get cachedCount => _images.length;
+
+  /// 运行时调整头像/标题表情位图缓存上限，并立即清理多余闲置条目。
+  static void setMaxEntries(int cap) {
+    _cap = cap < 1 ? 1 : cap;
+    trim(keep: _cap);
+  }
+
+  /// 按最近最少使用淘汰闲置条目（跳过当前在途加载的 URL）。
+  static void trim({int keep = 32}) {
+    final targetKeep = keep < 0 ? 0 : keep;
+    if (_images.length <= targetKeep) return;
+    final removeCount = _images.length - targetKeep;
+    final keysToRemove = <String>[];
+    for (final key in _images.keys) {
+      if (keysToRemove.length >= removeCount) break;
+      final inFlightForForeground = _foreground.values.any(
+        (leases) => leases.containsKey(key),
+      );
+      if (!inFlightForForeground) {
+        keysToRemove.add(key);
+      }
+    }
+    if (keysToRemove.isEmpty) return;
+    final removed = <ui.Image>[];
+    for (final key in keysToRemove) {
+      final image = _images.remove(key);
+      if (image != null) removed.add(image);
+    }
+    _disposeImages(removed);
+  }
+
+  /// 清空全部缓存图像并安全释放原生纹理。
+  static void clear() {
+    if (_images.isEmpty) return;
+    final removed = _images.values.toList();
+    _images.clear();
+    _disposeImages(removed);
+  }
+
+  static void _disposeImages(List<ui.Image> images) {
+    if (images.isEmpty) return;
+    SchedulerBinding? binding;
+    try {
+      binding = SchedulerBinding.instance;
+    } catch (_) {
+      binding = null;
+    }
+    if (binding != null &&
+        binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      binding.addPostFrameCallback((_) {
+        for (final image in images) {
+          image.dispose();
+        }
+      });
+      return;
+    }
+    for (final image in images) {
+      image.dispose();
+    }
+  }
 
   // 只有真正 paint 的卡片保留前台优先权。预热不提权；卡片离开、
   // 复用或下载结束时释放，多视图共享同一头像时分别计数。
@@ -542,8 +614,11 @@ class TopicCardImages {
     RenderObject requester, {
     String bucket = BlobImageCache.avatarBucket,
   }) {
-    final hit = _images[url];
-    if (hit != null) return hit;
+    final hit = _images.remove(url);
+    if (hit != null) {
+      _images[url] = hit;
+      return hit;
+    }
     _retainForeground(url, bucket, requester);
     final waiters = _waiters[url];
     if (waiters != null) {
@@ -596,11 +671,8 @@ class TopicCardImages {
           );
       final frame = await codec.getNextFrame();
       codec.dispose();
-      if (_images.length >= _cap) {
-        for (final k in _images.keys.take(_cap ~/ 4).toList()) {
-          _images.remove(k)?.dispose();
-        }
-      }
+      _images.remove(url)?.dispose();
+      trim(keep: (_cap - 1).clamp(0, _cap));
       _images[url] = frame.image;
     } catch (_) {
       // 失败不重试本会话(fallback 占位继续显示);滚动重访会因 waiters

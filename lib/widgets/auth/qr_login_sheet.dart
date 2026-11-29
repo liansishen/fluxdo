@@ -8,6 +8,7 @@ import 'package:app_icons/app_icons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../l10n/s.dart';
+import '../../models/display_effect_level.dart';
 import '../../services/qr_login_service.dart';
 import '../../services/toast_service.dart';
 import '../../utils/dialog_utils.dart';
@@ -460,76 +461,81 @@ class _QrLoginPanelState extends State<_QrLoginPanel> {
     );
   }
 
-  /// 扫码成功覆盖层:对方设备已用此码完成登录。
-  Widget _buildConsumedOverlay(ThemeData theme, ColorScheme scheme) {
+  Widget _buildStatusOverlaySurface(ColorScheme scheme, Widget child) {
+    final allowBlur = DisplayEffectRuntime.current.allowBackdropBlur;
+    final overlay = Material(
+      color: scheme.scrim.withValues(alpha: allowBlur ? 0.45 : 0.78),
+      child: child,
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: Material(
-          color: scheme.scrim.withValues(alpha: 0.45),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Symbols.check_circle_rounded,
-                  color: Colors.white,
-                  size: 40,
-                ),
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Text(
-                    context.l10n.login_qrScannedSuccess,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+      child: allowBlur
+          ? BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+              child: overlay,
+            )
+          : overlay,
+    );
+  }
+
+  /// 扫码成功覆盖层:对方设备已用此码完成登录。
+  Widget _buildConsumedOverlay(ThemeData theme, ColorScheme scheme) {
+    return _buildStatusOverlaySurface(
+      scheme,
+      Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Symbols.check_circle_rounded,
+              color: Colors.white,
+              size: 40,
             ),
-          ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                context.l10n.login_qrScannedSuccess,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildExpiredOverlay(ThemeData theme, ColorScheme scheme) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: Material(
-          color: scheme.scrim.withValues(alpha: 0.45),
-          child: InkWell(
-            onTap: _loading ? null : _confirmAndGenerate,
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Symbols.refresh_rounded,
-                    color: Colors.white,
-                    size: 40,
-                  ),
-                  const SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Text(
-                      context.l10n.login_qrExpiredTapRegenerate,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
+    return _buildStatusOverlaySurface(
+      scheme,
+      InkWell(
+        onTap: _loading ? null : _confirmAndGenerate,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Symbols.refresh_rounded,
+                color: Colors.white,
+                size: 40,
               ),
-            ),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  context.l10n.login_qrExpiredTapRegenerate,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

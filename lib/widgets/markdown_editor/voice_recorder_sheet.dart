@@ -17,6 +17,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import '../../services/media/desktop_media_kit_initializer.dart';
 import '../../services/media_transcoder/media_transcoder.dart';
 import '../../utils/dialog_utils.dart';
 import 'debug_voice_sample.dart';
@@ -192,6 +193,7 @@ class _VoiceRecorderSheetState extends State<_VoiceRecorderSheet> {
   Future<void> _togglePreview() async {
     final path = _path;
     if (path == null) return;
+    DesktopMediaKitInitializer.ensureAudioInitialized();
     final player = _player ??= AudioPlayer();
     if (player.playing) {
       await player.pause();

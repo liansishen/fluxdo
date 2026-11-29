@@ -3296,7 +3296,10 @@ class _CfChallengePageState extends State<CfChallengePage> {
     return Consumer(
       builder: (context, ref, _) {
         final dialogBlur = ref.watch(
-          preferencesProvider.select((prefs) => prefs.dialogBlur),
+          preferencesProvider.select(
+            (prefs) =>
+                prefs.dialogBlur && prefs.displayEffectPolicy.allowBackdropBlur,
+          ),
         );
 
         return Material(

@@ -30,6 +30,7 @@ import '../widgets/content/animated_svg_view.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/display_effect_level.dart';
 import '../models/shortcut_binding.dart';
 import '../providers/image_ocr_provider.dart';
 import '../providers/preferences_provider.dart';
@@ -3678,6 +3679,17 @@ class _ViewerGlassPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = context.shapes.borderRadius(radius);
+    final allowBlur = DisplayEffectRuntime.current.allowBackdropBlur;
+    final pillBody = DecoratedBox(
+      decoration: ShapeDecoration(
+        color: const Color(0xFF26282E).withValues(alpha: allowBlur ? 0.72 : 0.90),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: borderRadius,
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+        ),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
     return DecoratedBox(
       decoration: ShapeDecoration(
         shape: RoundedSuperellipseBorder(borderRadius: borderRadius),
@@ -3691,19 +3703,12 @@ class _ViewerGlassPill extends StatelessWidget {
       ),
       child: ClipRSuperellipse(
         borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: const Color(0xFF26282E).withValues(alpha: 0.72),
-              shape: RoundedSuperellipseBorder(
-                borderRadius: borderRadius,
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
-              ),
-            ),
-            child: Material(type: MaterialType.transparency, child: child),
-          ),
-        ),
+        child: allowBlur
+            ? BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: pillBody,
+              )
+            : pillBody,
       ),
     );
   }

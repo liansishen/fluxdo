@@ -13,6 +13,7 @@ import 'package:ai_model_manager/ai_model_manager.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 
 import '../../l10n/s.dart';
+import '../../models/display_effect_level.dart';
 import '../../models/vscode_body_style.dart';
 import '../../pages/font_settings_page.dart';
 import '../../pages/topic_card_style_settings_page.dart';
@@ -458,6 +459,75 @@ List<SettingsGroup> buildAppearanceGroups(BuildContext context) {
       title: l10n.appearance_effectsGroup,
       icon: Symbols.blur_on_rounded,
       items: [
+        CustomModel(
+          id: 'displayEffectLevel',
+          title: l10n.appearance_displayEffectLevel,
+          subtitle: l10n.appearance_displayEffectHighDesc,
+          builder: (context, ref) {
+            final preferences = ref.watch(preferencesProvider);
+            final l10n = context.l10n;
+            final theme = Theme.of(context);
+            final options = [
+              (
+                DisplayEffectLevel.high,
+                l10n.appearance_displayEffectHigh,
+                l10n.appearance_displayEffectHighDesc,
+              ),
+              (
+                DisplayEffectLevel.balanced,
+                l10n.appearance_displayEffectBalanced,
+                l10n.appearance_displayEffectBalancedDesc,
+              ),
+              (
+                DisplayEffectLevel.performance,
+                l10n.appearance_displayEffectPerformance,
+                l10n.appearance_displayEffectPerformanceDesc,
+              ),
+            ];
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Text(
+                    l10n.appearance_displayEffectLevel,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                RadioGroup<DisplayEffectLevel>(
+                  groupValue: preferences.displayEffectLevel,
+                  onChanged: (value) {
+                    if (value == null) return;
+                    ref
+                        .read(preferencesProvider.notifier)
+                        .setDisplayEffectLevel(value);
+                  },
+                  child: Column(
+                    children: [
+                      for (final (level, title, description) in options)
+                        RadioListTile<DisplayEffectLevel>(
+                          value: level,
+                          title: Text(title),
+                          subtitle: Text(description),
+                        ),
+                    ],
+                  ),
+                ),
+                if (!preferences.displayEffectPolicy.allowBackdropBlur)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    child: Text(
+                      l10n.appearance_displayEffectBlurDisabledHint,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
         PlatformConditionalModel(
           condition: () => !kIsWeb && Platform.isAndroid,
           inner: ActionModel(
@@ -477,7 +547,13 @@ List<SettingsGroup> buildAppearanceGroups(BuildContext context) {
         ),
         SwitchModel(
           id: 'm3eStyle',
-          enabledWhen: _classicOnly,
+          enabledWhen: (ref) =>
+              _classicOnly(ref) &&
+              ref.watch(
+                preferencesProvider.select(
+                  (p) => p.displayEffectPolicy.allowM3eMotion,
+                ),
+              ),
           title: l10n.appearance_m3eStyle,
           subtitle: l10n.appearance_m3eStyleDesc,
           icon: Symbols.animation_rounded,
@@ -487,6 +563,11 @@ List<SettingsGroup> buildAppearanceGroups(BuildContext context) {
         ),
         SwitchModel(
           id: 'dialogBlur',
+          enabledWhen: (ref) => ref.watch(
+            preferencesProvider.select(
+              (p) => p.displayEffectPolicy.allowBackdropBlur,
+            ),
+          ),
           title: l10n.appearance_dialogBlur,
           subtitle: l10n.appearance_dialogBlurDesc,
           icon: Symbols.blur_on_rounded,
@@ -502,9 +583,15 @@ List<SettingsGroup> buildAppearanceGroups(BuildContext context) {
     SettingsGroup(
       title: l10n.appearance_glass,
       icon: Symbols.blur_on_rounded,
-      visibleWhen: (ref) => ref.watch(
-        themeProvider.select((state) => !state.isMojian && !state.isVscode),
-      ),
+      visibleWhen: (ref) =>
+          ref.watch(
+            themeProvider.select((state) => !state.isMojian && !state.isVscode),
+          ) &&
+          ref.watch(
+            preferencesProvider.select(
+              (p) => p.displayEffectPolicy.allowGlassEffect,
+            ),
+          ),
       items: [
         SwitchModel(
           id: 'glassEnabled',

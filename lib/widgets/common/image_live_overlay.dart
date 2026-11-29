@@ -15,6 +15,7 @@ import 'package:m3e_ui/m3e_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/s.dart';
+import '../../models/display_effect_level.dart';
 import '../../models/translation_engine.dart';
 import '../../providers/ai_translation_provider.dart';
 import '../../providers/image_ocr_provider.dart';
@@ -1926,6 +1927,20 @@ class _FrostedMediaPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = context.shapes.borderRadius(radius);
+    final allowBlur = DisplayEffectRuntime.current.allowBackdropBlur;
+    final effectiveOpacity = allowBlur
+        ? opacity
+        : math.max(opacity, 0.90).clamp(0.0, 1.0);
+    final pillBody = DecoratedBox(
+      decoration: ShapeDecoration(
+        color: const Color(0xFF26282E).withValues(alpha: effectiveOpacity),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: borderRadius,
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+        ),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
     return DecoratedBox(
       decoration: ShapeDecoration(
         shape: RoundedSuperellipseBorder(borderRadius: borderRadius),
@@ -1939,19 +1954,12 @@ class _FrostedMediaPill extends StatelessWidget {
       ),
       child: ClipRSuperellipse(
         borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: const Color(0xFF26282E).withValues(alpha: opacity),
-              shape: RoundedSuperellipseBorder(
-                borderRadius: borderRadius,
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
-              ),
-            ),
-            child: Material(type: MaterialType.transparency, child: child),
-          ),
-        ),
+        child: allowBlur
+            ? BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: pillBody,
+              )
+            : pillBody,
       ),
     );
   }

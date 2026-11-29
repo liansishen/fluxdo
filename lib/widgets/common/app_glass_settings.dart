@@ -22,6 +22,10 @@ class AppGlassSettings extends ConsumerWidget {
             GlassSettings(enabled: p.glassEnabled, level: p.glassEffectLevel),
       ),
     );
+    final allowGlass = ref.watch(
+      preferencesProvider.select((p) => p.displayEffectPolicy.allowGlassEffect),
+    );
+    final scheme = Theme.of(context).colorScheme;
     return GlassSettingsScope(
       settings: vscode != null
           ? GlassSettings(
@@ -29,16 +33,25 @@ class AppGlassSettings extends ConsumerWidget {
               level: settings.level,
               solid: GlassSolidStyle(fill: vscode.panel, border: vscode.border),
             )
-          : mojian == null
-          ? settings
-          : GlassSettings(
+          : mojian != null
+          ? GlassSettings(
               enabled: settings.enabled,
               level: settings.level,
               solid: GlassSolidStyle(
                 fill: mojian.paper,
                 border: mojian.ruleStrong,
               ),
-            ),
+            )
+          : !allowGlass
+          ? GlassSettings(
+              enabled: false,
+              level: settings.level,
+              solid: GlassSolidStyle(
+                fill: scheme.surfaceContainerHigh,
+                border: scheme.outlineVariant.withValues(alpha: 0.5),
+              ),
+            )
+          : settings,
       child: child,
     );
   }

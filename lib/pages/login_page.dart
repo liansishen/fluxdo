@@ -3,6 +3,7 @@ import 'package:app_icons/app_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/s.dart';
+import '../models/display_effect_level.dart';
 import '../utils/dialog_utils.dart';
 import '../services/auth_session.dart';
 import '../constants.dart';
@@ -541,6 +542,27 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
               ),
       );
     }
+    final allowBlur = DisplayEffectRuntime.current.allowBackdropBlur;
+    final cardBody = Container(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer.withValues(alpha: allowBlur ? 0.72 : 0.94),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: !_credentialsLoaded
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(child: LoadingSpinner(size: 40)),
+            )
+          : LoginForm(
+              onSubmit: _handleSubmit,
+              onForgotPassword: () =>
+                  _loginWithWebView('${AppConstants.baseUrl}/password-reset'),
+              savedUsername: _savedUsername,
+              savedPassword: _savedPassword,
+            ),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
@@ -556,32 +578,12 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
-        child: BackdropFilter(
-          filter: createBlurFilter(blurSigma),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainer.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: scheme.outlineVariant.withValues(alpha: 0.4),
-              ),
-            ),
-            child: !_credentialsLoaded
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 48),
-                    child: Center(child: LoadingSpinner(size: 40)),
-                  )
-                : LoginForm(
-                    onSubmit: _handleSubmit,
-                    onForgotPassword: () => _loginWithWebView(
-                      '${AppConstants.baseUrl}/password-reset',
-                    ),
-                    savedUsername: _savedUsername,
-                    savedPassword: _savedPassword,
-                  ),
-          ),
-        ),
+        child: allowBlur
+            ? BackdropFilter(
+                filter: createBlurFilter(blurSigma),
+                child: cardBody,
+              )
+            : cardBody,
       ),
     );
   }

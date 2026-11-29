@@ -267,5 +267,13 @@
   "reading_replyComposerMode": "Reply composer",
   "reading_replyComposerModeAuto": "Auto: full editor when rich text is on and formatting is needed",
   "reading_replyComposerModeQuick": "Always quick reply",
-  "reading_replyComposerModeFull": "Always full editor"
+  "reading_replyComposerModeFull": "Always full editor",
+  "appearance_displayEffectLevel": "Effect level",
+  "appearance_displayEffectHigh": "High",
+  "appearance_displayEffectHighDesc": "Full glass surfaces, live backdrop blur, M3E spring motion, and full prewarming",
+  "appearance_displayEffectBalanced": "Balanced (Recommended for iGPU)",
+  "appearance_displayEffectBalancedDesc": "Disables expensive live blur and glass, uses lightweight fade transitions, and tightens memory caches",
+  "appearance_displayEffectPerformance": "Performance",
+  "appearance_displayEffectPerformanceDesc": "Disables blur, glass, transition animations, and prewarming to minimize iGPU load and memory usage",
+  "appearance_displayEffectBlurDisabledHint": "Blur and glass effects are disabled in this tier. Your detailed toggles are preserved and restored when switching back to High."
 }

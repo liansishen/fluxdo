@@ -1,10 +1,15 @@
 import 'package:common_ui/common_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxdo/models/display_effect_level.dart';
 import 'package:fluxdo/models/translation_engine.dart';
 import 'package:fluxdo/providers/preferences_provider.dart';
 import 'package:fluxdo/providers/theme_provider.dart';
 import 'package:fluxdo/models/vscode_body_style.dart';
+import 'package:fluxdo/services/memory_budget_service.dart';
+import 'package:fluxdo/utils/platform_utils.dart';
+import 'package:fluxdo/widgets/topic/painted_topic_card.dart';
+import 'package:fluxdo/widgets/topic/topic_card_layout.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<ProviderContainer> _createContainer({
@@ -309,5 +314,73 @@ void main() {
         .setAutoLoadTopicUpdates(false);
     expect(reloaded.read(preferencesProvider).autoLoadTopicUpdates, isFalse);
     expect(prefs.getBool('pref_auto_load_topic_updates'), isFalse);
+  });
+
+  test('显示效果档位默认 high、持久化且不破坏细分模糊与玻璃开关', () async {
+    addTearDown(() {
+      DisplayEffectRuntime.update(
+        DisplayEffectLevel.high,
+        isDesktop: PlatformUtils.isDesktop,
+      );
+      MemoryBudgetService.instance.resetForTest();
+      TopicCardLayout.setCacheCap(300);
+      TopicCardImages.setMaxEntries(250);
+    });
+
+    final container = await _createContainer(
+      initialValues: {
+        'pref_dialog_blur': true,
+        'pref_glass_enabled': true,
+        'pref_glass_effect_level': GlassEffectLevel.full.name,
+      },
+    );
+    addTearDown(container.dispose);
+
+    final initial = container.read(preferencesProvider);
+    expect(initial.displayEffectLevel, DisplayEffectLevel.high);
+
+    final notifier = container.read(preferencesProvider.notifier);
+    await notifier.setDisplayEffectLevel(DisplayEffectLevel.balanced);
+
+    final prefs = container.read(sharedPreferencesProvider);
+    expect(
+      prefs.getString(PreferencesNotifier.displayEffectLevelKey),
+      'balanced',
+    );
+    expect(DisplayEffectRuntime.level, DisplayEffectLevel.balanced);
+    expect(prefs.getBool('pref_dialog_blur'), isTrue);
+    expect(prefs.getBool('pref_glass_enabled'), isTrue);
+    expect(prefs.getString('pref_glass_effect_level'), GlassEffectLevel.full.name);
+
+    final reloaded = ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(reloaded.dispose);
+    final restored = reloaded.read(preferencesProvider);
+    expect(restored.displayEffectLevel, DisplayEffectLevel.balanced);
+    expect(restored.dialogBlur, isTrue);
+    expect(restored.glassEnabled, isTrue);
+    expect(restored.glassEffectLevel, GlassEffectLevel.full);
+  });
+
+  test('未知显示效果档位回退为 high', () async {
+    addTearDown(() {
+      DisplayEffectRuntime.update(
+        DisplayEffectLevel.high,
+        isDesktop: PlatformUtils.isDesktop,
+      );
+      MemoryBudgetService.instance.resetForTest();
+      TopicCardLayout.setCacheCap(300);
+      TopicCardImages.setMaxEntries(250);
+    });
+
+    final container = await _createContainer(
+      initialValues: {PreferencesNotifier.displayEffectLevelKey: 'future-tier'},
+    );
+    addTearDown(container.dispose);
+    expect(
+      container.read(preferencesProvider).displayEffectLevel,
+      DisplayEffectLevel.high,
+    );
   });
 }

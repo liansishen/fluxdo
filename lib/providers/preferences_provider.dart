@@ -10,17 +10,20 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/composer_tool_defaults.dart';
+import '../models/display_effect_level.dart';
 import '../models/ocr_engine_preference.dart';
 import '../models/topic_card_style.dart';
 import '../models/translation_engine.dart';
 import '../models/vscode_body_style.dart';
 import '../navigation/nav_action_bus.dart';
+import '../services/memory_budget_service.dart';
 import '../services/network/request_scheduler_config.dart';
 import '../services/uploads/upload_settings.dart';
 import '../services/cf_challenge_service.dart';
 import '../services/emoji_handler.dart';
 import '../services/render_backend_service.dart';
 import '../utils/blocked_user_filter.dart';
+import '../utils/platform_utils.dart';
 import '../widgets/topic/topic_card_layout.dart';
 import '../widgets/topic/topic_creation_time.dart';
 import 'theme_provider.dart';
@@ -319,6 +322,14 @@ class AppPreferences {
   /// 玻璃效果能力档位。
   final GlassEffectLevel glassEffectLevel;
 
+  /// 显示效果档位：统一控制实时模糊、动效与内存缓存预算。
+  final DisplayEffectLevel displayEffectLevel;
+
+  DisplayEffectPolicy get displayEffectPolicy => DisplayEffectPolicy.resolve(
+    displayEffectLevel,
+    isDesktop: PlatformUtils.isDesktop,
+  );
+
   /// Android 屏幕刷新率偏好（0 = auto/跟随系统，其它为目标刷新率，如 60 / 90 / 120）
   final int displayModeRefreshRate;
 
@@ -426,6 +437,7 @@ class AppPreferences {
     this.bottomNavFloating = false,
     this.glassEnabled = true,
     this.glassEffectLevel = GlassEffectLevel.auto,
+    this.displayEffectLevel = DisplayEffectLevel.high,
     this.displayModeRefreshRate = 0,
     this.progressGesturesEnabled = true,
     this.progressGestureSwipeLeft = ProgressGestureAction.nextPost,
@@ -504,6 +516,7 @@ class AppPreferences {
     bool? bottomNavFloating,
     bool? glassEnabled,
     GlassEffectLevel? glassEffectLevel,
+    DisplayEffectLevel? displayEffectLevel,
     int? displayModeRefreshRate,
     bool? progressGesturesEnabled,
     ProgressGestureAction? progressGestureSwipeLeft,
@@ -601,6 +614,7 @@ class AppPreferences {
       bottomNavFloating: bottomNavFloating ?? this.bottomNavFloating,
       glassEnabled: glassEnabled ?? this.glassEnabled,
       glassEffectLevel: glassEffectLevel ?? this.glassEffectLevel,
+      displayEffectLevel: displayEffectLevel ?? this.displayEffectLevel,
       displayModeRefreshRate:
           displayModeRefreshRate ?? this.displayModeRefreshRate,
       progressGesturesEnabled:
@@ -711,6 +725,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _bottomNavFloatingKey = 'pref_bottom_nav_floating';
   static const String _glassEnabledKey = 'pref_glass_enabled';
   static const String _glassEffectLevelKey = 'pref_glass_effect_level';
+  static const String displayEffectLevelKey = 'pref_display_effect_level';
   static const String _displayModeRefreshRateKey =
       'pref_display_mode_refresh_rate';
   static const String _progressGesturesEnabledKey =
@@ -834,6 +849,9 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           glassEffectLevel: GlassEffectLevel.fromStorage(
             _prefs.getString(_glassEffectLevelKey),
           ),
+          displayEffectLevel: DisplayEffectLevel.fromStorage(
+            _prefs.getString(displayEffectLevelKey),
+          ),
           displayModeRefreshRate:
               _prefs.getInt(_displayModeRefreshRateKey) ?? 0,
           progressGesturesEnabled:
@@ -891,6 +909,10 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     PredictiveBackSettings.enabled = state.predictiveBack;
     TopicCardStyleScope.current = state.topicCardStyle;
     TopicCreationTimeScope.enabled.value = state.showTopicCreationTime;
+    DisplayEffectRuntime.update(state.displayEffectLevel);
+    unawaited(
+      MemoryBudgetService.instance.applyPolicy(DisplayEffectRuntime.current),
+    );
     EmojiHandler.setPreference(state.emojiStyle);
     CfChallengeService().autoVerifyEnabled = state.autoCfChallenge;
     // CF 服务在「切兼容」询问里给用户第二条出路(关掉自动过盾),但它拿不到
@@ -1299,6 +1321,17 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   Future<void> setGlassEffectLevel(GlassEffectLevel level) async {
     state = state.copyWith(glassEffectLevel: level);
     await _prefs.setString(_glassEffectLevelKey, level.name);
+  }
+
+  /// 切换显示效果档位：即时更新全局运行时策略并调整各级内存预算，不篡改原有细节偏好。
+  Future<void> setDisplayEffectLevel(DisplayEffectLevel level) async {
+    if (state.displayEffectLevel == level) return;
+    state = state.copyWith(displayEffectLevel: level);
+    DisplayEffectRuntime.update(level);
+    await _prefs.setString(displayEffectLevelKey, level.name);
+    await MemoryBudgetService.instance.applyPolicy(
+      DisplayEffectRuntime.current,
+    );
   }
 
   /// 设置 Android 屏幕刷新率偏好（0 = auto，其它为目标刷新率整数）。

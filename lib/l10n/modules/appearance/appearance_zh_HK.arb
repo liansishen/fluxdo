@@ -267,5 +267,13 @@
   "reading_replyComposerMode": "回覆方式",
   "reading_replyComposerModeAuto": "自動：開啟富文字且需要格式時用完整編輯器",
   "reading_replyComposerModeQuick": "總是快速回覆",
-  "reading_replyComposerModeFull": "總是完整編輯器"
+  "reading_replyComposerModeFull": "總是完整編輯器",
+  "appearance_displayEffectLevel": "效果檔位",
+  "appearance_displayEffectHigh": "高畫質",
+  "appearance_displayEffectHighDesc": "完整玻璃、即時背景模糊、M3E 彈性動效與高快取預熱",
+  "appearance_displayEffectBalanced": "均衡（推薦集顯）",
+  "appearance_displayEffectBalancedDesc": "關閉高開銷即時模糊與玻璃，保留輕量淡入過渡並收緊記憶體快取",
+  "appearance_displayEffectPerformance": "慳資源",
+  "appearance_displayEffectPerformanceDesc": "關閉模糊、玻璃、過渡動畫與背景預熱，最大化降低集顯負載與記憶體佔用",
+  "appearance_displayEffectBlurDisabledHint": "目前檔位已統一關閉模糊與玻璃效果，原有細分開關已保留，切回「高畫質」即可恢復。"
 }

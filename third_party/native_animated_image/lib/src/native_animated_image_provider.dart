@@ -212,6 +212,15 @@ class NativeAnimatedImageProvider
     _budgetLimit = bytes ?? _defaultBudgetLimit;
   }
 
+  /// 运行时动态设置原生动图帧内存预算上限；传 null 恢复默认值。
+  /// 不影响已在播序列的计数，新加载序列按新上限控制。
+  static void setMemoryBudget(int? bytes) {
+    if (bytes != null && bytes < 0) {
+      throw ArgumentError.value(bytes, 'bytes', '预算不能为负数');
+    }
+    _budgetLimit = bytes ?? _defaultBudgetLimit;
+  }
+
   NativeAnimatedImageProvider resize({int? cacheWidth, int? cacheHeight}) =>
       NativeAnimatedImageProvider._(
         _source,

@@ -8,20 +8,53 @@ import 'package:native_animated_image/native_animated_image.dart';
 
 import '../providers/topic_detail/detail_memory_cache.dart';
 import '../widgets/post/post_item/render_parse_cache.dart';
+import '../widgets/topic/painted_topic_card.dart';
+import '../widgets/topic/topic_card_layout.dart';
 import 'app_logger.dart';
 import 'image_stream_lifecycle.dart';
+import 'memory_budget_service.dart';
 
 /// 失焦先停播，持续后台后只回收可重建缓存，不销毁页面仍持有的图片。
 class BackgroundMemoryReclaimer {
-  BackgroundMemoryReclaimer({required this.imageCache});
+  BackgroundMemoryReclaimer({
+    required this.imageCache,
+    VoidCallback? onEnterBackground,
+    VoidCallback? onPostReclaimFrame,
+    VoidCallback? onRestoreForeground,
+    int Function()? resolveForegroundImageCacheBytes,
+    int Function()? resolveForegroundImageCacheCount,
+  }) : _onEnterBackground = onEnterBackground ?? _defaultEnterBackground,
+       _onPostReclaimFrame = onPostReclaimFrame ?? _defaultPostReclaimFrame,
+       _onRestoreForeground = onRestoreForeground ?? _defaultRestoreForeground,
+       _resolveForegroundImageCacheBytes = resolveForegroundImageCacheBytes,
+       _resolveForegroundImageCacheCount = resolveForegroundImageCacheCount;
 
   static const gracePeriod = Duration(seconds: 15);
   static const backgroundImageCacheBytes = 32 * 1024 * 1024;
 
   final ImageCache imageCache;
+  final VoidCallback _onEnterBackground;
+  final VoidCallback _onPostReclaimFrame;
+  final VoidCallback _onRestoreForeground;
+  final int Function()? _resolveForegroundImageCacheBytes;
+  final int Function()? _resolveForegroundImageCacheCount;
   Timer? _timer;
   int? _foregroundImageCacheBytes;
   AppLifecycleState? _state;
+
+  static void _defaultEnterBackground() {
+    TopicCardLayout.trimIdle(keep: 32);
+    TopicCardImages.trim(keep: 32);
+    unawaited(MemoryBudgetService.instance.enterBackground());
+  }
+
+  static void _defaultPostReclaimFrame() {
+    MemoryBudgetService.instance.trimWindowsWorkingSet();
+  }
+
+  static void _defaultRestoreForeground() {
+    unawaited(MemoryBudgetService.instance.enterForeground());
+  }
 
   void handleLifecycleState(AppLifecycleState? state) {
     _state = state;
@@ -61,11 +94,13 @@ class BackgroundMemoryReclaimer {
     TopicDetailMemoryCache.clear();
     RenderParseCache.clear();
     FlattenCache.evictAll();
+    _onEnterBackground();
 
     final binding = WidgetsBinding.instance;
     // ImageCache 的原生引用延迟到 post-frame 才释放。隐藏窗口没有 vsync，
     // 因此请求一次维护帧完成释放，不能只让缓存计数下降而留下原生图片。
     binding.addPostFrameCallback((_) {
+      _onPostReclaimFrame();
       AppLogger.info(
         '持续后台已缩减图片缓存并释放可重建内容缓存',
         tag: 'Memory',
@@ -94,7 +129,13 @@ class BackgroundMemoryReclaimer {
     final foregroundBytes = _foregroundImageCacheBytes;
     _foregroundImageCacheBytes = null;
     if (foregroundBytes != null) {
-      imageCache.maximumSizeBytes = foregroundBytes;
+      imageCache.maximumSizeBytes =
+          _resolveForegroundImageCacheBytes?.call() ?? foregroundBytes;
+      final resolvedCount = _resolveForegroundImageCacheCount?.call();
+      if (resolvedCount != null) {
+        imageCache.maximumSize = resolvedCount;
+      }
+      _onRestoreForeground();
     }
   }
 

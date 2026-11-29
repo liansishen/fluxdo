@@ -14,11 +14,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:native_animated_image/native_animated_image.dart'
     show NativeAnimatedImageProvider;
-import 'package:video_player_media_kit/video_player_media_kit.dart';
 
+import 'models/display_effect_level.dart';
 import 'pages/appearance_page.dart';
 import 'pages/topics_page.dart';
 import 'pages/data_management_page.dart';
@@ -32,11 +31,13 @@ import 'providers/chat/chat_notification_alert_provider.dart';
 import 'services/auth_issue_notice_service.dart';
 import 'providers/app_state_refresher.dart';
 import 'services/preloaded_data_service.dart';
-import 'services/highlighter_service.dart';
+import 'services/memory_budget_service.dart';
 import 'widgets/common/notification_icon_button.dart';
 import 'widgets/common/anchor_guard_sliver.dart';
 import 'widgets/common/fullscreen_swipe_back.dart';
 import 'widgets/common/app_glass_settings.dart';
+import 'widgets/topic/painted_topic_card.dart';
+import 'widgets/topic/topic_card_layout.dart';
 
 import 'package:common_ui/common_ui.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
@@ -223,26 +224,6 @@ Future<void> main(List<String> args) async {
   // 见 image_decode_gate.dart)。
   FluxdoWidgetsBinding.ensureInitialized();
 
-  // 桌面端注册 media_kit(libmpv) 音视频解码后端，必须在创建播放器实例之前完成。
-  if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
-    try {
-      JustAudioMediaKit.ensureInitialized(
-        windows: Platform.isWindows,
-        linux: Platform.isLinux,
-      );
-    } catch (e) {
-      debugPrint('[Main] JustAudioMediaKit 初始化失败: $e');
-    }
-    try {
-      VideoPlayerMediaKit.ensureInitialized(
-        windows: Platform.isWindows,
-        linux: Platform.isLinux,
-      );
-    } catch (e) {
-      debugPrint('[Main] VideoPlayerMediaKit 初始化失败: $e');
-    }
-  }
-
   // 站点必须先于 Cookie、认证和预加载单例确定，同一引擎内不再改变。
   final sitePreferences = await SharedPreferences.getInstance();
   await SiteContext.initialize(sitePreferences);
@@ -309,25 +290,17 @@ Future<void> main(List<String> args) async {
     debugPrint = (String? message, {int? wrapWidth}) {};
   }
 
-  // Flutter ImageCache 默认 100 MB / 1000 项。两个上限任一超过就 LRU evict。
-  //
-  // sticker / emoji 场景非常吃缓存:用户订阅 10+ 个表情包 group(每 group
-  // 100-300 张)+ Discourse 自带几千个 emoji + 头像 + 贴内图,加起来很容易
-  // 超过 5000 项,触发 LRU evict 后滚回去就要重新解码,用户感知卡顿。
-  //
-  // 256 MB / 30000 项:emoji thumbnail(64px)~16 KB、sticker thumbnail
-  // (160px)~100 KB,256 MB 足够装下"全部 emoji + 几个 sticker group +
-  // 当前贴图"。之前调过 800 MB,但中端 Android 机上内存压力换来系统级
-  // GC / LMK 卡顿,得不偿失 —— 磁盘 PNG 缩略图缓存命中本来就是毫秒级,
-  // evict 的重解成本远比内存压力的代价低。
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 256 * 1024 * 1024;
-  PaintingBinding.instance.imageCache.maximumSize = 30000;
+  // 按显示效果档位与平台特征初始化 ImageCache / Skia / 动图 / 卡片缓存预算。
+  final initialDisplayEffectLevel = DisplayEffectLevel.fromStorage(
+    sitePreferences.getString(PreferencesNotifier.displayEffectLevelKey),
+  );
+  DisplayEffectRuntime.update(initialDisplayEffectLevel);
+  unawaited(
+    MemoryBudgetService.instance.applyPolicy(DisplayEffectRuntime.current),
+  );
 
   // 冷启动及整进程切站后统一启用贴边显示，不重复发送 Android 平台调用。
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-
-  // 初始化语法高亮服务（预热 Isolate Worker 和字体）
-  HighlighterService.instance.initialize(); // 不需要 await，后台初始化
 
   // 初始化本地通知服务（请求权限）
   LocalNotificationService().initialize(); // 不需要 await，后台初始化
@@ -699,6 +672,76 @@ const _fullscreenSwipePageTransitionsTheme = PageTransitionsTheme(
   },
 );
 
+/// 均衡流畅档位下的轻量 120ms 淡入转场，避免双页平移动画与边缘阴影开销。
+class _FastFadePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _FastFadePageTransitionsBuilder();
+
+  static final Animatable<double> _opacityTween = CurveTween(
+    curve: const Interval(0.0, 0.4, curve: Curves.easeOut),
+  );
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return FadeTransition(
+      opacity: _opacityTween.animate(animation),
+      child: child,
+    );
+  }
+}
+
+/// 极致性能档位下的零动画页面切换。
+class _NoAnimationPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _NoAnimationPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
+}
+
+const _lightweightPageTransitionsTheme = PageTransitionsTheme(
+  builders: <TargetPlatform, PageTransitionsBuilder>{
+    TargetPlatform.android: _FastFadePageTransitionsBuilder(),
+    TargetPlatform.iOS: _FastFadePageTransitionsBuilder(),
+    TargetPlatform.macOS: _FastFadePageTransitionsBuilder(),
+    TargetPlatform.windows: _FastFadePageTransitionsBuilder(),
+    TargetPlatform.linux: _FastFadePageTransitionsBuilder(),
+  },
+);
+
+const _instantPageTransitionsTheme = PageTransitionsTheme(
+  builders: <TargetPlatform, PageTransitionsBuilder>{
+    TargetPlatform.android: _NoAnimationPageTransitionsBuilder(),
+    TargetPlatform.iOS: _NoAnimationPageTransitionsBuilder(),
+    TargetPlatform.macOS: _NoAnimationPageTransitionsBuilder(),
+    TargetPlatform.windows: _NoAnimationPageTransitionsBuilder(),
+    TargetPlatform.linux: _NoAnimationPageTransitionsBuilder(),
+  },
+);
+
+PageTransitionsTheme _resolvePageTransitionsTheme({
+  required bool fullscreenSwipeBack,
+  required DisplayEffectPolicy policy,
+}) {
+  if (policy.disablePageTransitions) return _instantPageTransitionsTheme;
+  if (policy.useLightweightPageTransitions) {
+    return _lightweightPageTransitionsTheme;
+  }
+  return fullscreenSwipeBack
+      ? _fullscreenSwipePageTransitionsTheme
+      : _pageTransitionsTheme;
+}
+
 /// M3E 按钮按压形变,参数对照 Compose ButtonSmallTokens 标准:
 /// ContainerShapeRound = CornerFull(Stadium)→ PressedContainerShape =
 /// CornerSmall(8dp)。形状插值由 Material 内部 ImplicitlyAnimatedWidget
@@ -739,7 +782,8 @@ ButtonStyle _m3eIconButtonShapeStyle() => ButtonStyle(
 ThemeData _buildThemeForStyle(
   ColorScheme scheme,
   ThemeState themeState, {
-  required bool fullscreenSwipeBack,
+  required PageTransitionsTheme pageTransitionsTheme,
+  required bool allowM3eMotion,
   required bool transparent,
 }) {
   switch (themeState.uiStyle) {
@@ -749,9 +793,7 @@ ThemeData _buildThemeForStyle(
         accent: themeState.mojianAccent,
         fontFamily: themeState.fontFamilyName,
         titleFontFamily: themeState.titleFontFamilyName,
-        pageTransitionsTheme: fullscreenSwipeBack
-            ? _fullscreenSwipePageTransitionsTheme
-            : _pageTransitionsTheme,
+        pageTransitionsTheme: pageTransitionsTheme,
         iconTheme: _appIconTheme(scheme.onSurface),
         primaryIconTheme: _appIconTheme(scheme.onPrimary),
         extensions: const [M3eFlags(enabled: false)],
@@ -760,9 +802,7 @@ ThemeData _buildThemeForStyle(
       return ClaudeTheme.build(
         scheme: scheme,
         fontFamily: themeState.fontFamilyName,
-        pageTransitionsTheme: fullscreenSwipeBack
-            ? _fullscreenSwipePageTransitionsTheme
-            : _pageTransitionsTheme,
+        pageTransitionsTheme: pageTransitionsTheme,
         iconTheme: _appIconTheme(scheme.onSurface),
         primaryIconTheme: _appIconTheme(scheme.onPrimary),
         extensions: const [M3eFlags(enabled: false)],
@@ -771,9 +811,7 @@ ThemeData _buildThemeForStyle(
       return VscodeTheme.build(
         scheme: scheme,
         fontFamily: themeState.fontFamilyName,
-        pageTransitionsTheme: fullscreenSwipeBack
-            ? _fullscreenSwipePageTransitionsTheme
-            : _pageTransitionsTheme,
+        pageTransitionsTheme: pageTransitionsTheme,
         iconTheme: _appIconTheme(scheme.onSurface),
         primaryIconTheme: _appIconTheme(scheme.onPrimary),
         extensions: const [M3eFlags(enabled: false)],
@@ -782,7 +820,8 @@ ThemeData _buildThemeForStyle(
       return _buildAppTheme(
         scheme,
         themeState,
-        fullscreenSwipeBack: fullscreenSwipeBack,
+        pageTransitionsTheme: pageTransitionsTheme,
+        allowM3eMotion: allowM3eMotion,
         transparent: transparent,
       );
   }
@@ -793,10 +832,11 @@ ThemeData _buildThemeForStyle(
 ThemeData _buildAppTheme(
   ColorScheme scheme,
   ThemeState themeState, {
-  required bool fullscreenSwipeBack,
+  required PageTransitionsTheme pageTransitionsTheme,
+  required bool allowM3eMotion,
   required bool transparent,
 }) {
-  final m3e = themeState.m3eEnabled;
+  final m3e = themeState.m3eEnabled && allowM3eMotion;
   final buttonStyle = m3e ? _m3ePressedShapeStyle() : null;
   return ThemeData(
     colorScheme: scheme,
@@ -804,9 +844,7 @@ ThemeData _buildAppTheme(
     fontFamily: themeState.fontFamilyName,
     // 透明模式：脚手架让出背景，由根背景层的用户图片透出
     scaffoldBackgroundColor: transparent ? Colors.transparent : null,
-    pageTransitionsTheme: fullscreenSwipeBack
-        ? _fullscreenSwipePageTransitionsTheme
-        : _pageTransitionsTheme,
+    pageTransitionsTheme: pageTransitionsTheme,
     iconTheme: _appIconTheme(scheme.onSurface),
     primaryIconTheme: _appIconTheme(scheme.onPrimary),
     extensions: [M3eFlags(enabled: m3e)],
@@ -854,6 +892,17 @@ class MainApp extends ConsumerWidget {
     final themeState = ref.watch(themeProvider);
     final fullscreenSwipeBack = ref.watch(
       preferencesProvider.select((p) => p.fullscreenSwipeBack),
+    );
+    final displayEffectLevel = ref.watch(
+      preferencesProvider.select((p) => p.displayEffectLevel),
+    );
+    final displayEffectPolicy = DisplayEffectPolicy.resolve(
+      displayEffectLevel,
+      isDesktop: PlatformUtils.isDesktop,
+    );
+    final pageTransitionsTheme = _resolvePageTransitionsTheme(
+      fullscreenSwipeBack: fullscreenSwipeBack,
+      policy: displayEffectPolicy,
     );
     ref.listen<Locale?>(localeProvider, (_, next) {
       unawaited(_syncSlangLocale(next));
@@ -927,7 +976,8 @@ class MainApp extends ConsumerWidget {
                 _buildThemeForStyle(
                   lightScheme,
                   themeState,
-                  fullscreenSwipeBack: fullscreenSwipeBack,
+                  pageTransitionsTheme: pageTransitionsTheme,
+                  allowM3eMotion: displayEffectPolicy.allowM3eMotion,
                   transparent: resolvedTheme.transparent,
                 ),
               ),
@@ -935,7 +985,8 @@ class MainApp extends ConsumerWidget {
                 _buildThemeForStyle(
                   darkScheme,
                   themeState,
-                  fullscreenSwipeBack: fullscreenSwipeBack,
+                  pageTransitionsTheme: pageTransitionsTheme,
+                  allowM3eMotion: displayEffectPolicy.allowM3eMotion,
                   transparent: resolvedTheme.transparent,
                 ),
               ),
@@ -1153,6 +1204,10 @@ class _MainPageState extends ConsumerState<MainPage>
     super.initState();
     _memoryReclaimer = BackgroundMemoryReclaimer(
       imageCache: PaintingBinding.instance.imageCache,
+      resolveForegroundImageCacheBytes: () =>
+          MemoryBudgetService.instance.foregroundImageCacheBytes,
+      resolveForegroundImageCacheCount: () =>
+          MemoryBudgetService.instance.foregroundImageCacheCount,
     )..handleLifecycleState(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
     UserPresenceService().setForeground(true, countAsActivity: true);
@@ -1524,6 +1579,9 @@ class _MainPageState extends ConsumerState<MainPage>
     RenderParseCache.clear();
     FlattenCache.evictAll();
     TopicDetailMemoryCache.clear();
+    TopicCardLayout.evictAll();
+    TopicCardImages.clear();
+    unawaited(MemoryBudgetService.instance.purgeSkiaResourceCache());
     // 公平内存机制下持续增长会触达查杀线,先把监控现场落盘(未启用
     // 或无记录时内部直接返回,静默失败)。
     unawaited(FrameJankMonitor.persistSnapshot());

@@ -7,6 +7,7 @@ import 'package:app_icons/app_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../l10n/s.dart';
+import '../../../models/display_effect_level.dart';
 import '../../../models/chat/chat_channel.dart';
 import '../../../models/chat/chat_message.dart';
 import '../../../services/discourse/discourse_service.dart';
@@ -335,17 +336,24 @@ class _MessageActionsOverlay extends StatelessWidget {
         final width = bubbleRect.width + (targetWidth - bubbleRect.width) * t;
         return Stack(
           children: [
-            // 背景:重模糊 + 压暗聚焦,点击关闭
+            // 背景:按显示效果档位决定是否模糊,点击关闭
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.pop(context),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16 * t, sigmaY: 16 * t),
-                  child: ColoredBox(
-                    color: Colors.black.withValues(alpha: 0.32 * t),
-                  ),
-                ),
+                child: DisplayEffectRuntime.current.allowBackdropBlur
+                    ? BackdropFilter(
+                        filter: ImageFilter.blur(
+                          sigmaX: 16 * t,
+                          sigmaY: 16 * t,
+                        ),
+                        child: ColoredBox(
+                          color: Colors.black.withValues(alpha: 0.32 * t),
+                        ),
+                      )
+                    : ColoredBox(
+                        color: Colors.black.withValues(alpha: 0.42 * t),
+                      ),
               ),
             ),
             // 消息卡:第 0 帧与列表原文逐像素一致(正文全程不透明、

@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:app_icons/app_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 
 import '../../l10n/s.dart';
 import '../../models/category.dart';
@@ -127,6 +128,7 @@ class TopicCardLayout {
   /// 布局期宽度纠正:与当前排版宽差 >0.5px 才重排(重排 ≈1.5~2.5ms,
   /// 只发生在首次拿到真实宽/窗口改宽的那一帧)。
   void ensureWidth(double width) {
+    if (_disposed) return;
     final relayout = _doLayout;
     if (relayout == null) return;
     if ((width - layoutWidth).abs() <= 0.5) return;
@@ -137,14 +139,117 @@ class TopicCardLayout {
   /// formatRelativeTime,时间串随之更新)。仅由在屏卡的心跳订阅调用
   /// —— 离屏缓存不动,靠 stamp 里的分钟代在下次 obtain 时惰性换新。
   void refreshTime() {
+    if (_disposed) return;
     final relayout = _doLayout;
     if (relayout == null || layoutWidth <= 0) return;
     relayout(layoutWidth);
     revision++;
   }
 
+  int _refCount = 0;
+  bool _pendingDispose = false;
+  bool _disposed = false;
+  bool _postFrameDisposeScheduled = false;
+
+  bool get isDisposed => _disposed;
+
+  @visibleForTesting
+  int get debugRefCount => _refCount;
+
+  @visibleForTesting
+  static int get cacheLength => _cache.length;
+
+  void retain() {
+    if (_disposed) return;
+    _refCount++;
+  }
+
+  void release() {
+    if (_refCount > 0) _refCount--;
+    _disposeIfIdle();
+  }
+
+  void requestDispose() {
+    if (_disposed) return;
+    _pendingDispose = true;
+    _disposeIfIdle();
+  }
+
+  void _disposeIfIdle() {
+    if (_disposed || !_pendingDispose || _refCount > 0) return;
+    final binding = _trySchedulerBinding();
+    if (binding != null &&
+        binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (_postFrameDisposeScheduled) return;
+      _postFrameDisposeScheduled = true;
+      binding.addPostFrameCallback((_) {
+        _postFrameDisposeScheduled = false;
+        _disposeNow();
+      });
+      return;
+    }
+    _disposeNow();
+  }
+
+  void _disposeNow() {
+    if (_disposed || !_pendingDispose || _refCount > 0) return;
+    _disposed = true;
+    _disposeParagraphs();
+  }
+
+  static SchedulerBinding? _trySchedulerBinding() {
+    try {
+      return SchedulerBinding.instance;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _disposeParagraphs() {
+    band?.dispose();
+    band = null;
+    title?.dispose();
+    title = null;
+    excerpt?.dispose();
+    excerpt = null;
+    author?.dispose();
+    author = null;
+    time?.dispose();
+    time = null;
+    creationTime?.dispose();
+    creationTime = null;
+    catTags?.dispose();
+    catTags = null;
+    stats?.dispose();
+    stats = null;
+    for (final (_, p) in titleIcons) {
+      p.dispose();
+    }
+    titleIcons.clear();
+    for (final (_, p) in bandIcons) {
+      p.dispose();
+    }
+    bandIcons.clear();
+    for (final (_, p) in statsIcons) {
+      p.dispose();
+    }
+    statsIcons.clear();
+    for (final (_, p) in extraTexts) {
+      p.dispose();
+    }
+    extraTexts.clear();
+    extraFills.clear();
+    titleEmojis.clear();
+  }
+
   static final Map<String, TopicCardLayout> _cache = {};
-  static const int cacheCap = 500;
+  static int cacheCap = 300;
+
+  /// 运行时动态调整缓存上限，并立即标记逐出超出条目释放原生段落。
+  static void setCacheCap(int cap) {
+    cacheCap = cap < 1 ? 1 : cap;
+    _evictExcess();
+  }
 
   /// 全量排版累计次数(含宽度纠偏重排):预热层用前后差值区分
   /// 命中(O(1) 免费)与 miss(真付了排版成本),按 miss 计预算;
@@ -161,24 +266,46 @@ class TopicCardLayout {
   /// 也一直跑(widget 测试里表现为「树销毁后仍有 Timer」)。
   static int _currentMinuteEpoch() => RelativeTimeClock.instance.tick;
 
-  /// 存入缓存(替换旧实例)并按需 LRU。**内容变化必产出新实例**:
+  /// 存入缓存(替换旧实例)并按严格 LRU 逐出旧项。**内容变化必产出新实例**:
   /// PaintedTopicCard 的渲染对象用 identical 判断是否重绘,若复用同一
   /// 实例做原地重排,identical 恒 true → 已读等状态更新画不出来
   /// (需滑出销毁再滑回新建才生效)。让实例 identity == 内容 identity,
   /// 命中缓存=真没变(同实例,不重绘),stamp 变=新实例(重绘)。
   static void _put(String identity, TopicCardLayout layout) {
-    if (!_cache.containsKey(identity) && _cache.length >= cacheCap) {
-      // 简易 LRU:满了清一半(重排成本低,不值得维护链表)
-      final keys = _cache.keys.take(_cache.length ~/ 2).toList();
-      for (final k in keys) {
-        _cache.remove(k);
-      }
+    final existing = _cache.remove(identity);
+    if (existing != null && !identical(existing, layout)) {
+      existing.requestDispose();
     }
+    _evictExcess(targetMax: cacheCap - 1);
     _cache[identity] = layout;
   }
 
+  static void _evictExcess({int? targetMax}) {
+    final limit = (targetMax ?? cacheCap).clamp(0, cacheCap);
+    while (_cache.length > limit) {
+      final oldestKey = _cache.keys.first;
+      _cache.remove(oldestKey)?.requestDispose();
+    }
+  }
+
   /// 环境级失效(主题/字号变化时可由页面调用;逐卡 stamp 也会兜住)
-  static void evictAll() => _cache.clear();
+  static void evictAll() {
+    if (_cache.isEmpty) return;
+    final stale = _cache.values.toList();
+    _cache.clear();
+    for (final item in stale) {
+      item.requestDispose();
+    }
+  }
+
+  /// 后台或内存紧张时保留最近使用的少量条目，其余离屏条目立即释放原生段落。
+  static void trimIdle({int keep = 32}) {
+    final targetKeep = keep < 0 ? 0 : keep;
+    while (_cache.length > targetKeep) {
+      final oldestKey = _cache.keys.first;
+      _cache.remove(oldestKey)?.requestDispose();
+    }
+  }
 
   /// 话题卡(普通 / 私信):取/建排版。命中 O(1);miss 全量排版
   /// ≈1.5~2.5ms,只发生在数据首达或环境变化后首次进屏。
@@ -215,7 +342,11 @@ class TopicCardLayout {
       TopicCreationTimeScope.enabled.value,
     );
     final cached = _cache[identity];
-    if (cached != null && cached._stamp == stamp) return cached;
+    if (cached != null && cached._stamp == stamp && !cached.isDisposed) {
+      _cache.remove(identity);
+      _cache[identity] = cached;
+      return cached;
+    }
     final layout = TopicCardLayout._(identity).._stamp = stamp;
     _put(identity, layout);
 
@@ -308,7 +439,11 @@ class TopicCardLayout {
       _currentMinuteEpoch(),
     );
     final cached = _cache[identity];
-    if (cached != null && cached._stamp == stamp) return cached;
+    if (cached != null && cached._stamp == stamp && !cached.isDisposed) {
+      _cache.remove(identity);
+      _cache[identity] = cached;
+      return cached;
+    }
     final layout = TopicCardLayout._(identity).._stamp = stamp;
     _put(identity, layout);
 
@@ -492,6 +627,7 @@ class TopicCardLayout {
     String Function(int count)? newRepliesLabel,
   }) {
     layoutBuildCount++;
+    _disposeParagraphs();
     final scheme = theme.colorScheme;
     final mj = theme.extension<MojianTokens>();
     // 搜索命中高亮:经典 = 主色容器;墨笺 = 荧光笔式淡金底、正文墨色
@@ -528,12 +664,6 @@ class TopicCardLayout {
     cardColor = mj != null
         ? Colors.transparent
         : (theme.cardTheme.color ?? scheme.surface);
-    extraFills.clear();
-    extraTexts.clear();
-    titleIcons.clear();
-    titleEmojis.clear();
-    bandIcons.clear();
-    statsIcons.clear();
 
     final metaColor = mj != null
         ? mj.ink3
@@ -573,6 +703,9 @@ class TopicCardLayout {
       final iconBoxes = band!.getBoxesForPlaceholders();
       for (var i = 0; i < iconBoxes.length && i < pendingIcons.length; i++) {
         bandIcons.add((iconBoxes[i].toRect(), pendingIcons[i]));
+      }
+      for (var i = iconBoxes.length; i < pendingIcons.length; i++) {
+        pendingIcons[i].dispose();
       }
       bandHeight = band!.height + 10; // vertical 5×2
       bandTextOffset = Offset(hPad, 5);
@@ -747,6 +880,9 @@ class TopicCardLayout {
           titleEmojis.add((rect, emojiUrlOf(emojiNames[emojiIdx])));
         }
       }
+    }
+    for (var i = phBoxes.length; i < pendingTitleIcons.length; i++) {
+      pendingTitleIcons[i].dispose();
     }
 
     // ── 摘要 / blurb ─────────────────────────────────────────
@@ -926,6 +1062,9 @@ class TopicCardLayout {
         newRepliesLabel: newRepliesLabel,
       );
     } else if (messageStyle) {
+      for (final (_, p) in chipItems) {
+        p?.dispose();
+      }
       // Gmail 式:头像 40 跨两行,右侧 发件人行 + 主题行
       const avatarD = 40.0;
       final rightX = hPad + avatarD + 10;
@@ -1458,6 +1597,9 @@ class TopicCardLayout {
     final iconBoxes = stats!.getBoxesForPlaceholders();
     for (var i = 0; i < iconBoxes.length && i < pendingIcons.length; i++) {
       statsIcons.add((iconBoxes[i].toRect(), pendingIcons[i]));
+    }
+    for (var i = iconBoxes.length; i < pendingIcons.length; i++) {
+      pendingIcons[i].dispose();
     }
   }
 

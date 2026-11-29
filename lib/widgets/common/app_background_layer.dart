@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../models/display_effect_level.dart';
 import '../../theme/app_background.dart';
 import '../../theme/neutral_ramps.dart';
 
@@ -44,7 +45,8 @@ class AppBackgroundLayer extends StatelessWidget {
       ),
     );
 
-    if (background.blurSigma > 0) {
+    if (background.blurSigma > 0 &&
+        DisplayEffectRuntime.current.allowBackgroundBlur) {
       image = ImageFiltered(
         imageFilter: ui.ImageFilter.blur(
           sigmaX: background.blurSigma,

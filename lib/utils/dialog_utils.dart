@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 
+import '../models/display_effect_level.dart';
 import '../providers/preferences_provider.dart';
 import '../providers/shortcut_provider.dart';
 import '../services/dynamic_content_suspension_service.dart';
@@ -14,11 +15,24 @@ import 'package:common_ui/common_ui.dart';
 
 import 'blur_config.dart';
 
-/// 根据用户偏好判断是否启用模糊
+DisplayEffectPolicy _resolveDialogPolicy(BuildContext context) {
+  try {
+    final container = ProviderScope.containerOf(context, listen: false);
+    return container.read(preferencesProvider).displayEffectPolicy;
+  } catch (_) {
+    return DisplayEffectRuntime.current;
+  }
+}
+
+/// 根据显示效果档位与用户偏好判断是否启用模糊。
 bool _isBlurEnabled(BuildContext context) {
-  final container = ProviderScope.containerOf(context, listen: false);
-  final prefs = container.read(preferencesProvider);
-  return prefs.dialogBlur;
+  try {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final prefs = container.read(preferencesProvider);
+    return prefs.displayEffectPolicy.allowBackdropBlur && prefs.dialogBlur;
+  } catch (_) {
+    return DisplayEffectRuntime.current.allowBackdropBlur;
+  }
 }
 
 /// 构建带动画模糊效果的遮罩层
@@ -138,12 +152,16 @@ Future<T?> showAppDialog<T>({
   bool useRootNavigator = true,
   RouteSettings? routeSettings,
   bool blur = true,
-  Duration transitionDuration = const Duration(milliseconds: 150),
+  Duration? transitionDuration,
   ShortcutSurfaceConfig? shortcutSurface,
   bool suspendDynamicContent = true,
   VoidCallback? onDisposed,
 }) {
+  final policy = _resolveDialogPolicy(context);
   final enableBlur = blur && _isBlurEnabled(context);
+  final effectiveDuration = policy.modalTransitionDuration == Duration.zero
+      ? Duration.zero
+      : (transitionDuration ?? policy.modalTransitionDuration);
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
 
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
@@ -165,7 +183,7 @@ Future<T?> showAppDialog<T>({
     barrierLabel:
         barrierLabel ??
         MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    transitionDuration: transitionDuration,
+    transitionDuration: effectiveDuration,
     transitionBuilder: _buildMaterialDialogTransitions,
     settings: routeSettings,
     enableBlur: enableBlur,
@@ -188,7 +206,7 @@ Future<T?> showAppGeneralDialog<T extends Object?>({
   bool barrierDismissible = false,
   String? barrierLabel,
   Color? barrierColor,
-  Duration transitionDuration = const Duration(milliseconds: 200),
+  Duration? transitionDuration,
   Duration? reverseTransitionDuration,
   RouteTransitionsBuilder? transitionBuilder,
   bool useRootNavigator = true,
@@ -198,7 +216,18 @@ Future<T?> showAppGeneralDialog<T extends Object?>({
   bool suspendDynamicContent = true,
   VoidCallback? onDisposed,
 }) {
+  final policy = _resolveDialogPolicy(context);
   final enableBlur = blur && _isBlurEnabled(context);
+  final effectiveDuration = policy.modalTransitionDuration == Duration.zero
+      ? Duration.zero
+      : (transitionDuration ??
+            (policy.allowBackdropBlur
+                ? const Duration(milliseconds: 200)
+                : policy.modalTransitionDuration));
+  final effectiveReverseDuration =
+      policy.modalTransitionDuration == Duration.zero
+      ? Duration.zero
+      : reverseTransitionDuration;
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
   final route = _BlurRawDialogRoute<T>(
     pageBuilder: pageBuilder,
@@ -212,8 +241,8 @@ Future<T?> showAppGeneralDialog<T extends Object?>({
                 scene: ModalBlurScene.dialog,
               )
             : const Color(0x80000000)),
-    transitionDuration: transitionDuration,
-    reverseTransitionDuration: reverseTransitionDuration,
+    transitionDuration: effectiveDuration,
+    reverseTransitionDuration: effectiveReverseDuration,
     transitionBuilder: transitionBuilder,
     settings: routeSettings,
     enableBlur: enableBlur,
@@ -649,7 +678,18 @@ Future<T?> showAppBottomSheet<T>({
   ShortcutSurfaceConfig? shortcutSurface,
   bool suspendDynamicContent = true,
 }) {
+  final policy = _resolveDialogPolicy(context);
   final enableBlur = blur && _isBlurEnabled(context);
+  final effectiveAnimationStyle =
+      policy.modalTransitionDuration == Duration.zero
+      ? AnimationStyle.noAnimation
+      : (sheetAnimationStyle ??
+            (policy.allowBackdropBlur
+                ? null
+                : AnimationStyle(
+                    duration: policy.modalTransitionDuration,
+                    reverseDuration: policy.modalTransitionDuration,
+                  )));
   final NavigatorState navigator = Navigator.of(
     context,
     rootNavigator: useRootNavigator,
@@ -686,7 +726,7 @@ Future<T?> showAppBottomSheet<T>({
     transitionAnimationController: transitionAnimationController,
     anchorPoint: anchorPoint,
     useSafeArea: useSafeArea,
-    sheetAnimationStyle: sheetAnimationStyle,
+    sheetAnimationStyle: effectiveAnimationStyle,
     enableBlur: enableBlur,
   );
 

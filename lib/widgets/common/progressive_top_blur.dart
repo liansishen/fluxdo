@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../models/display_effect_level.dart';
+
 /// 顶栏渐变模糊(progressive blur):模糊与遮罩从顶部向下渐次消散到
 /// 完全透明,内容从其下滚过时自然"溶解",没有均匀毛玻璃的硬下边。
 ///
@@ -67,27 +69,36 @@ class _ProgressiveTopBlurState extends State<ProgressiveTopBlur> {
 
   ui.FragmentProgram? _program;
 
-  /// 降级阶梯:(占总高比例, sigma),自下而上层高递减、模糊递增。
-  /// σ 几何级数(比率 ~1.29),相邻层边界的等效模糊跳变 <1.5,
-  /// 配合平滑色罩肉眼基本不可辨;BackdropGroup 单 pass 采样,
-  /// 桌面 GPU 层数不敏感
+  /// 降级阶梯:(占总高比例, sigma)。精简为 3 层避免桌面 Skia 核显承受 11 pass 实时模糊。
   static const List<(double, double)> _fallbackLayers = [
-    (1.00, 1.0),
-    (0.93, 1.3),
-    (0.86, 1.7),
-    (0.79, 2.2),
-    (0.72, 2.9),
-    (0.65, 3.7),
-    (0.58, 4.8),
-    (0.51, 6.2),
-    (0.44, 8.0),
-    (0.37, 10.4),
-    (0.30, 12.0),
+    (1.00, 2.0),
+    (0.65, 5.0),
+    (0.35, 9.0),
   ];
 
   @override
   void initState() {
     super.initState();
+    DisplayEffectRuntime.notifier.addListener(_onDisplayPolicyChanged);
+    _maybeLoadShader();
+  }
+
+  @override
+  void dispose() {
+    DisplayEffectRuntime.notifier.removeListener(_onDisplayPolicyChanged);
+    super.dispose();
+  }
+
+  void _onDisplayPolicyChanged() {
+    _maybeLoadShader();
+    if (mounted) setState(() {});
+  }
+
+  void _maybeLoadShader() {
+    if (!DisplayEffectRuntime.current.allowProgressiveTopBlur ||
+        _program != null) {
+      return;
+    }
     // ImageFilter.shader 仅 Impeller;Skia(桌面)直接留在降级路径
     if (!ui.ImageFilter.isShaderFilterSupported) {
       _logPathOnce('Impeller 不可用,走阶梯降级');
@@ -122,11 +133,14 @@ class _ProgressiveTopBlurState extends State<ProgressiveTopBlur> {
   @override
   Widget build(BuildContext context) {
     final surface = Theme.of(context).colorScheme.surface;
+    final allowBlur = DisplayEffectRuntime.current.allowProgressiveTopBlur;
     final program = _program;
     return IgnorePointer(
       child: SizedBox(
         height: widget.height,
-        child: program != null
+        child: !allowBlur
+            ? _buildGradientMask(surface)
+            : program != null
             ? _buildShaderBlur(context, program, surface)
             : _buildSteppedFallback(surface),
       ),
@@ -178,9 +192,7 @@ class _ProgressiveTopBlurState extends State<ProgressiveTopBlur> {
     );
   }
 
-  /// 降级路径:多层阶梯模糊(BackdropGroup 合并采样)+ 与 shader
-  /// 同曲线的色罩(12 点密集采样,近似平滑,兼盖层阶)
-  Widget _buildSteppedFallback(Color surface) {
+  Widget _buildGradientMask(Color surface) {
     const sampleCount = 12;
     final stops = List.generate(
       sampleCount,
@@ -190,6 +202,20 @@ class _ProgressiveTopBlurState extends State<ProgressiveTopBlur> {
       for (final s in stops)
         surface.withValues(alpha: ProgressiveTopBlur.tintAlphaAt(1.0 - s)),
     ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: colors,
+          stops: stops,
+        ),
+      ),
+    );
+  }
+
+  /// 降级路径:3 层阶梯模糊(BackdropGroup 合并采样)+ 平滑色罩。
+  Widget _buildSteppedFallback(Color surface) {
     return BackdropGroup(
       child: Stack(
         fit: StackFit.expand,
@@ -207,16 +233,7 @@ class _ProgressiveTopBlurState extends State<ProgressiveTopBlur> {
                 ),
               ),
             ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: colors,
-                stops: stops,
-              ),
-            ),
-          ),
+          _buildGradientMask(surface),
         ],
       ),
     );

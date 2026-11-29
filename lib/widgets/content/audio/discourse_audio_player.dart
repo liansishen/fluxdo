@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../../../l10n/s.dart';
 import '../../../services/log/log_writer.dart';
+import '../../../services/media/desktop_media_kit_initializer.dart';
 import '../../../services/network/gateway_media_source.dart';
 import '../../media_player/controls/playback_speed_menu.dart';
 
@@ -36,9 +37,7 @@ class _DiscourseAudioPlayerState extends State<DiscourseAudioPlayer> {
   /// `Host: 127.0.0.1:端口` 到网关，被回 400「Loopback host is not proxied」——
   /// 加速模式下帖子里的音频（外链、论坛上传、语音消息）全部放不出来（2026-11
   /// 佬友反馈）。安卓上让 ExoPlayer 自己带请求头，与视频播放器同一条路
-  final AudioPlayer _player = AudioPlayer(
-    useProxyForRequestHeaders: defaultTargetPlatform != TargetPlatform.android,
-  );
+  late final AudioPlayer _player;
   bool _ready = false;
   Object? _error;
 
@@ -49,6 +48,10 @@ class _DiscourseAudioPlayerState extends State<DiscourseAudioPlayer> {
   @override
   void initState() {
     super.initState();
+    DesktopMediaKitInitializer.ensureAudioInitialized();
+    _player = AudioPlayer(
+      useProxyForRequestHeaders: defaultTargetPlatform != TargetPlatform.android,
+    );
     unawaited(_init());
   }
 

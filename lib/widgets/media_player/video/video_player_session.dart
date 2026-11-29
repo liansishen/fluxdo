@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../../../services/media/desktop_media_kit_initializer.dart';
 import '../../../services/media/playback_position_store.dart';
 import '../../../services/network/gateway_media_source.dart';
 
@@ -145,6 +146,7 @@ class VideoSessionRegistry {
   }) {
     final existing = _sessions[url];
     if (existing != null) return existing;
+    DesktopMediaKitInitializer.ensureVideoInitialized();
     // 播放器自己联网，不经过 Dart 网关：改写到本机网关才走得了 ECH
     final source = direct
         ? GatewayMediaSource.direct(url)

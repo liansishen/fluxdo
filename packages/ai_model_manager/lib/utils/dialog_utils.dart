@@ -50,10 +50,14 @@ final ColorFilter _saturationFilter = () {
   ]);
 }();
 
-/// 根据用户偏好判断是否启用模糊（读取主应用写入的 pref_dialog_blur key）
+/// 根据显示效果档位与用户偏好判断是否启用模糊（读取主应用写入的 SharedPreferences key）
 bool _isBlurEnabled(BuildContext context) {
   final container = ProviderScope.containerOf(context, listen: false);
   final prefs = container.read(aiSharedPreferencesProvider);
+  final displayEffectLevel = prefs.getString('pref_display_effect_level');
+  if (displayEffectLevel == 'balanced' || displayEffectLevel == 'performance') {
+    return false;
+  }
   return prefs.getBool('pref_dialog_blur') ?? false;
 }
 
