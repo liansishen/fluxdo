@@ -51,6 +51,7 @@ class ImageLiveOverlay extends ConsumerStatefulWidget {
     required this.onModeChanged,
     this.sourceKey = '',
     this.passive = false,
+    this.keepDockVisibleWhenZoomed = false,
     this.onChromeHoverChanged,
     this.onRequestToggleChrome,
     this.initialTapGlobalPosition,
@@ -70,6 +71,9 @@ class ImageLiveOverlay extends ConsumerStatefulWidget {
   /// 静默直选模式（桌面端后台识别）：不展示底栏、错误条与识别高亮框，
   /// 仅在识别完成后提供悬停 I-beam 光标与直接拖选文字，点击/双击完全透传。
   final bool passive;
+
+  /// 放大时是否仍保持底部模式胶囊可见（桌面端保持可见，移动端缩放时自动隐去）。
+  final bool keepDockVisibleWhenZoomed;
   final ValueChanged<bool>? onChromeHoverChanged;
   final VoidCallback? onRequestToggleChrome;
   final Offset? initialTapGlobalPosition;
@@ -406,10 +410,18 @@ class ImageLiveOverlayState extends ConsumerState<ImageLiveOverlay>
         if (slideOffset != null) {
           rect = rect.shift(slideOffset);
         }
+        // RawGestureImage 的 layoutRect 位于其所在 RepaintBoundary 坐标系，
+        // 桌面端顶栏位于画布上方时 layoutRect.topLeft 可能非零，平移回局部坐标对齐。
+        rect = rect.shift(-layoutRect.topLeft);
         if (!rect.isEmpty && rect.isFinite) return rect;
       }
       final dest = details.destinationRect;
-      if (dest != null && !dest.isEmpty && dest.isFinite) return dest;
+      if (dest != null && !dest.isEmpty && dest.isFinite) {
+        final layout = details.layoutRect;
+        return (layout != null && !layout.isEmpty)
+            ? dest.shift(-layout.topLeft)
+            : dest;
+      }
     }
 
     return fallbackRaw ?? Rect.zero;
@@ -1189,7 +1201,9 @@ class ImageLiveOverlayState extends ConsumerState<ImageLiveOverlay>
               builder: (context, chromeShown, _) {
                 final visible =
                     _hasBlockingStatus ||
-                    (chromeShown && _activeDrag == null && !isZoomed);
+                    (chromeShown &&
+                        _activeDrag == null &&
+                        (widget.keepDockVisibleWhenZoomed || !isZoomed));
                 return Positioned(
                   left: 16,
                   right: 16,
@@ -1344,35 +1358,6 @@ class ImageLiveOverlayState extends ConsumerState<ImageLiveOverlay>
       );
     }
 
-    if (_needsDownload) {
-      return _FrostedMediaPill(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${l10n.imageViewer_downloadOcr}（$totalMiB MiB）',
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-              ),
-              const SizedBox(width: 6),
-              _DockTextAction(
-                label: l10n.common_confirm,
-                emphasize: true,
-                onTap: () => _startFlow(download: true),
-              ),
-              _DockIconAction(
-                icon: Symbols.close_rounded,
-                tooltip: l10n.common_close,
-                onTap: widget.onClose,
-                compact: true,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
     if (_errorTitle != null) {
       return _FrostedMediaPill(
         child: Padding(
@@ -1402,6 +1387,35 @@ class ImageLiveOverlayState extends ConsumerState<ImageLiveOverlay>
                 label: l10n.common_retry,
                 emphasize: true,
                 onTap: () => _startFlow(download: _needsDownload),
+              ),
+              _DockIconAction(
+                icon: Symbols.close_rounded,
+                tooltip: l10n.common_close,
+                onTap: widget.onClose,
+                compact: true,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_needsDownload) {
+      return _FrostedMediaPill(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${l10n.imageViewer_downloadOcr}（$totalMiB MiB）',
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+              const SizedBox(width: 6),
+              _DockTextAction(
+                label: l10n.common_confirm,
+                emphasize: true,
+                onTap: () => _startFlow(download: true),
               ),
               _DockIconAction(
                 icon: Symbols.close_rounded,

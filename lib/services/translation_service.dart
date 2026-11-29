@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 
+import '../constants.dart';
 import '../models/translation_engine.dart';
 import 'network/adapters/platform_adapter.dart';
+import 'network/interceptors/redirect_interceptor.dart';
 
 enum TranslationFailure { unavailable, rateLimited, incomplete }
 
@@ -19,13 +22,21 @@ class TranslationService {
 
   final Dio _dio;
 
-  static Dio createClient() => Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 15),
-      sendTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 90),
-    ),
-  )..httpClientAdapter = createExternalHttpAdapter();
+  static Dio createClient() {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 15),
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 90),
+        followRedirects: false,
+        // 显式补齐 User-Agent，避免部分 CDN（如魔搭 LFS）拒绝空 UA 返回 403。
+        headers: {HttpHeaders.userAgentHeader: AppConstants.userAgent},
+      ),
+    )..httpClientAdapter = createExternalHttpAdapter();
+    // 统一交由 RedirectInterceptor 跨适配器处理 3xx 重定向。
+    dio.interceptors.add(RedirectInterceptor(dio));
+    return dio;
+  }
 
   void dispose() => _dio.close(force: true);
 
