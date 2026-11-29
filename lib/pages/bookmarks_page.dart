@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:app_icons/app_icons.dart';
@@ -64,6 +66,7 @@ class _BookmarksPageState extends ConsumerState<BookmarksPage> {
   late final void Function(double value) _writeBarVisibility;
   String? _selectedBookmarkName;
   BookmarksWorkspaceState _workspaceState = const BookmarksWorkspaceState();
+  bool _everActive = false;
 
   /// 桌面端 Esc 退出书签页(maybePop 会依次经过 PopScope:搜索模式先退
   /// 搜索、手机工作区先回书签标签,最后才真正 pop 路由)。
@@ -72,6 +75,10 @@ class _BookmarksPageState extends ConsumerState<BookmarksPage> {
   @override
   void initState() {
     super.initState();
+    _everActive = widget.isActive;
+    if (_everActive) {
+      _scheduleEnsureFreshness();
+    }
     if (PlatformUtils.isDesktop) {
       // 手机端不创建桌面快捷键绑定，避免 dispose 首次触发懒初始化读取 ref。
       _shortcutScopeBinding = ShortcutScopeBinding(
@@ -97,6 +104,15 @@ class _BookmarksPageState extends ConsumerState<BookmarksPage> {
     _writeBarVisibility = (value) => barVisibilityController.state = value;
   }
 
+  void _scheduleEnsureFreshness() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isActive) return;
+      unawaited(
+        ref.read(bookmarkSyncControllerProvider.notifier).ensureFreshness(),
+      );
+    });
+  }
+
   @override
   void didUpdateWidget(covariant BookmarksPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -104,6 +120,8 @@ class _BookmarksPageState extends ConsumerState<BookmarksPage> {
       _workspaceState = const BookmarksWorkspaceState();
       _setMobileBottomBarHidden(false);
     } else if (!oldWidget.isActive && widget.isActive) {
+      _everActive = true;
+      _scheduleEnsureFreshness();
       // 重新切回当前页时，按当前工作区状态恢复底栏可见性。
       _syncMobileBottomBarVisibility(workspaceState: _workspaceState);
     }
@@ -676,6 +694,10 @@ class _BookmarksPageState extends ConsumerState<BookmarksPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_everActive) {
+      return const SizedBox.shrink();
+    }
+
     final bookmarksAsync = ref.watch(bookmarksProvider);
     final bookmarksNotifier = ref.watch(bookmarksProvider.notifier);
     final preferences = ref.watch(preferencesProvider);

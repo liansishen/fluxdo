@@ -85,9 +85,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   bool _ldcProcessing = false;
   bool _cdkProcessing = false;
 
-  // 余额卡片(CDK/LDC)是否已可渲染:仅在本页首次成为活跃 tab 后置 true。
-  // 避免 IndexedStack 冷启动预构建本页时,balance card 的 watch 就触发
-  // cdk/ldc user-info 请求(撞上 cdk 子域冷启动的 CF 挑战窗口)。
+  // 统计卡片与余额卡片(CDK/LDC)是否已可渲染:仅在本页首次成为活跃 tab 后置 true。
+  // 避免 IndexedStack 冷启动预构建本页时,统计卡片或 balance card 的 watch 就触发
+  // connect.linux.do / cdk / ldc 请求(造成冷启动并发猛增并撞上 429 限流窗口)。
   bool _balanceEverActive = false;
 
   // 统计卡片引导
@@ -793,6 +793,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   /// 统计卡片 + 引导触发
   Widget _buildStatsCardWithGuide() {
+    if (!_balanceEverActive) return const SizedBox.shrink();
     return Column(
       children: [
         ProfileStatsCard(

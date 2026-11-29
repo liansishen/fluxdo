@@ -50,12 +50,15 @@ Topic _bookmarkTopic({
 
 Future<ProviderContainer> _createContainer({
   List<String>? suggestionRequests,
+  List<int>? fetchedPages,
+  bool markFullSynced = true,
 }) async {
   SharedPreferences.setMockInitialValues({
     'pref_bookmarks_open_mode': 'tabbedWorkspace',
-    'bookmark_last_full_sync_test_user': DateTime.now()
-        .toUtc()
-        .toIso8601String(),
+    if (markFullSynced)
+      'bookmark_last_full_sync_test_user': DateTime.now()
+          .toUtc()
+          .toIso8601String(),
   });
   final prefs = await SharedPreferences.getInstance();
 
@@ -124,13 +127,14 @@ Future<ProviderContainer> _createContainer({
       ),
       bookmarksRepositoryProvider.overrideWithValue(repo),
       currentUsernameProvider.overrideWith((ref) async => 'test_user'),
-      bookmarkRawPageLoaderProvider.overrideWithValue(
-        (_) async => BookmarkPageParseResult(
+      bookmarkRawPageLoaderProvider.overrideWithValue((page) async {
+        fetchedPages?.add(page);
+        return BookmarkPageParseResult(
           topics: const [],
           entries: const [],
           moreUrl: null,
-        ),
-      ),
+        );
+      }),
       // 旧 provider stub，保留兼容（已不被新代码使用）。
       // ignore: deprecated_member_use_from_same_package
       bookmarkNameSuggestionPageLoaderProvider.overrideWithValue((
@@ -565,6 +569,50 @@ void main() {
     expect(find.text('detail:1 active:true'), findsNothing);
     expect(_findBookmarkInList(_alphaBookmark), findsOneWidget);
   });
+
+  _testPage('isActive 为 false 挂载时不触发远端同步，切换为 true 后才触发', (tester) async {
+    PlatformUtils.debugDesktopOverride = true;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+
+    final fetchedPages = <int>[];
+    final container = (await tester.runAsync(
+      () => _createContainer(
+        fetchedPages: fetchedPages,
+        markFullSynced: true,
+      ),
+    ))!;
+
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const _BookmarksPageLifecycleHost(initialActive: false),
+        ),
+      );
+      await _pumpPage(tester);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+
+      expect(fetchedPages, isEmpty);
+
+      final hostState = tester.state<_BookmarksPageLifecycleHostState>(
+        find.byType(_BookmarksPageLifecycleHost),
+      );
+      hostState.setActive(true);
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await _pumpPage(tester);
+
+      expect(fetchedPages, [0]);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 600));
+      container.dispose();
+    }
+  });
 }
 
 class _BookmarksPageTestApp extends StatelessWidget {
@@ -597,7 +645,9 @@ class _BookmarksPageTestApp extends StatelessWidget {
 }
 
 class _BookmarksPageLifecycleHost extends StatefulWidget {
-  const _BookmarksPageLifecycleHost();
+  const _BookmarksPageLifecycleHost({this.initialActive = true});
+
+  final bool initialActive;
 
   @override
   State<_BookmarksPageLifecycleHost> createState() =>
@@ -606,7 +656,7 @@ class _BookmarksPageLifecycleHost extends StatefulWidget {
 
 class _BookmarksPageLifecycleHostState
     extends State<_BookmarksPageLifecycleHost> {
-  bool _isActive = true;
+  late bool _isActive = widget.initialActive;
   bool _isVisible = true;
 
   void setActive(bool value) {

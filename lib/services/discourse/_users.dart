@@ -398,13 +398,15 @@ mixin _UsersMixin on _DiscourseServiceBase {
   Future<Map<String, dynamic>> getUserBookmarksRaw({
     int page = 0,
     int? limit,
+    bool isSilent = false,
   }) {
-    return _getUserBookmarksRaw(page: page, limit: limit);
+    return _getUserBookmarksRaw(page: page, limit: limit, isSilent: isSilent);
   }
 
   Future<Map<String, dynamic>> _getUserBookmarksRaw({
     required int page,
     required int? limit,
+    bool isSilent = false,
   }) async {
     final username = await getUsername();
     if (username == null) {
@@ -423,6 +425,7 @@ mixin _UsersMixin on _DiscourseServiceBase {
     final response = await _dio.get(
       '/u/$username/bookmarks.json',
       queryParameters: queryParameters.isEmpty ? null : queryParameters,
+      options: _userRequestOptions(isSilent),
     );
     return Map<String, dynamic>.from(response.data as Map);
   }

@@ -9,6 +9,7 @@ import '../constants.dart';
 import '../utils/frame_jank_monitor.dart';
 import 'log/log_writer.dart';
 import 'network/cf/cf_challenge_classifier.dart';
+import 'network/cf/cf_rate_challenge_limiter.dart';
 import 'network/cookie/cookie_jar_service.dart';
 import 'preloaded_data_service.dart';
 import 'site_context.dart';
@@ -95,8 +96,54 @@ class WebViewSessionCookieRefreshService {
   /// 轻量 fingerprint bootstrap 仅适配已确认的 LINUX DO 插件协议。
   /// 其他论坛仍走标准完整网页登录与真实 Cookie 同步，不报告插件成功。
   bool get supportsBootstrap =>
+      supportsBootstrapOverride ??
       SiteContext.current.supportsFingerprintBootstrap;
   final CookieJarService _jar = CookieJarService();
+
+  /// 仅测试用：替换主站 429 冷却限制器。
+  @visibleForTesting
+  CfRateChallengeLimiter? rateChallengeLimiterOverride;
+
+  /// 仅测试用：覆盖当前站点是否支持 fingerprint bootstrap 的判定。
+  @visibleForTesting
+  bool? supportsBootstrapOverride;
+
+  /// 仅测试用：覆盖读取当前 `_t` token，避免单测依赖磁盘 CookieJar。
+  @visibleForTesting
+  Future<String?> Function()? readTTokenOverride;
+
+  /// 仅测试用：覆盖主站 host 判定。
+  @visibleForTesting
+  String? mainHostOverride;
+
+  /// 仅测试用：替换真实 WebView bootstrap 执行体，避免单测拉起原生 WebView。
+  @visibleForTesting
+  Future<SessionBootstrapResult> Function(String reason)?
+  refreshBrowserSessionOverride;
+
+  CfRateChallengeLimiter get _rateChallengeLimiter =>
+      rateChallengeLimiterOverride ?? CfRateChallengeLimiter.instance;
+
+  String get _mainHost => (mainHostOverride ??
+          Uri.tryParse(AppConstants.baseUrl)?.host ??
+          _rateChallengeLimiter.mainHost)
+      .toLowerCase();
+
+  /// 仅测试用：重置内部同步状态与测试注入回调。
+  @visibleForTesting
+  void resetForTest() {
+    _activeRefresh = null;
+    _lastAttemptAt = null;
+    _lastSuccessAt = null;
+    _lastSuccessToken = null;
+    _failureStreak = 0;
+    _forceFreshPlugin = false;
+    rateChallengeLimiterOverride = null;
+    supportsBootstrapOverride = null;
+    readTTokenOverride = null;
+    mainHostOverride = null;
+    refreshBrowserSessionOverride = null;
+  }
 
   Future<SessionBootstrapResult>? _activeRefresh;
   DateTime? _lastAttemptAt;
@@ -184,11 +231,15 @@ class WebViewSessionCookieRefreshService {
       extra: {'force': force},
     );
 
-    if (!_jar.isInitialized) {
-      await _jar.initialize();
+    final String? tToken;
+    if (readTTokenOverride != null) {
+      tToken = await readTTokenOverride!();
+    } else {
+      if (!_jar.isInitialized) {
+        await _jar.initialize();
+      }
+      tToken = await _jar.getTToken();
     }
-
-    final tToken = await _jar.getTToken();
     if (tToken == null || tToken.isEmpty) {
       _logEnsureEvent(
         event: 'webview_session_sync_skipped',
@@ -219,6 +270,25 @@ class WebViewSessionCookieRefreshService {
         level: 'info',
       );
       return active;
+    }
+
+    // 主站处于挑战型 429 冷却期时，非强制会话 bootstrap 暂缓执行，
+    // 避免启动或回前台期间拉起 WebView 往 Cloudflare 惩罚窗里续杯。
+    final rateChallengeRemaining = _rateChallengeLimiter.remaining(_mainHost);
+    if (!force && rateChallengeRemaining > Duration.zero) {
+      _logEnsureEvent(
+        event: 'webview_session_sync_skipped',
+        reason: reason,
+        level: 'info',
+        extra: {
+          'skipReason': 'rate_challenge_cooldown',
+          'remainingMs': rateChallengeRemaining.inMilliseconds,
+          'host': _mainHost,
+        },
+      );
+      return const SessionBootstrapResult.failure(
+        phase: 'rate_challenge_cooldown',
+      );
     }
 
     final now = DateTime.now();
@@ -266,8 +336,10 @@ class WebViewSessionCookieRefreshService {
 
     _lastAttemptAt = now;
     late final Future<SessionBootstrapResult> future;
-    future = _refreshBrowserSession(reason: reason)
-        .then((result) {
+    future =
+        (refreshBrowserSessionOverride?.call(reason) ??
+                _refreshBrowserSession(reason: reason))
+            .then((result) {
           // 失败退避计数:这里只会看到真正执行过的尝试(no_t / TTL /
           // cooldown / join 都在上面早退,不进本回调)。
           if (result.ok) {

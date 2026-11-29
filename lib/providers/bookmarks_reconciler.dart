@@ -71,12 +71,19 @@ class BookmarksReconciler {
     required BookmarksRepository repository,
     required BookmarkRawPageLoader fetchPage,
     required SharedPreferences preferences,
+    Duration pageDelay = kDefaultPageDelay,
+    Future<void> Function(Duration)? delay,
   }) : _repository = repository,
        _fetchPage = fetchPage,
-       _preferences = preferences;
+       _preferences = preferences,
+       _pageDelay = pageDelay,
+       _delay = delay ?? Future<void>.delayed;
 
   static const String _lastFullSyncKeyPrefix = 'bookmark_last_full_sync_';
   static const int _bookmarksPageLimit = 20;
+
+  /// 多页对账翻页节流，避免后台一次连续翻多页触发服务端限流。
+  static const Duration kDefaultPageDelay = Duration(milliseconds: 600);
 
   /// 完整对账的最小间隔——超过这个时间再进页面会自动触发后台 full 对账。
   static const Duration kFullReconcileInterval = Duration(hours: 24);
@@ -84,6 +91,8 @@ class BookmarksReconciler {
   final BookmarksRepository _repository;
   final BookmarkRawPageLoader _fetchPage;
   final SharedPreferences _preferences;
+  final Duration _pageDelay;
+  final Future<void> Function(Duration) _delay;
 
   /// 上次完整对账的时间戳。空表示从未做过（=本地首次）。
   DateTime? lastFullSyncAt(String accountId) {
@@ -106,6 +115,18 @@ class BookmarksReconciler {
     );
   }
 
+  /// 翻页拉取并做节流等待（从第 2 页起每次等待 [_pageDelay]），出错时返回 null。
+  Future<BookmarkPageParseResult?> _fetchPageSafely(int page) async {
+    if (page > 0 && _pageDelay > Duration.zero) {
+      await _delay(_pageDelay);
+    }
+    try {
+      return await _fetchPage(page);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 增量对账：用于进页面静默后台同步。
   ///
   /// 服务端按 `updated_at DESC` 返回；遇到整页"已知且未变"即可停止——后续
@@ -116,10 +137,8 @@ class BookmarksReconciler {
     final snapshot = await _repository.snapshotById(accountId);
 
     while (true) {
-      late final BookmarkPageParseResult result;
-      try {
-        result = await _fetchPage(page);
-      } catch (_) {
+      final result = await _fetchPageSafely(page);
+      if (result == null) {
         return ReconcileReport(
           mode: ReconcileMode.incremental,
           upserted: upserted,
@@ -172,10 +191,8 @@ class BookmarksReconciler {
     final remoteIds = <int>{};
 
     while (true) {
-      late final BookmarkPageParseResult result;
-      try {
-        result = await _fetchPage(page);
-      } catch (_) {
+      final result = await _fetchPageSafely(page);
+      if (result == null) {
         // 任何一页失败都终止：保留已 upsert 的数据，但不做删除清理。
         return ReconcileReport(
           mode: ReconcileMode.full,
@@ -250,6 +267,7 @@ final bookmarkRawPageLoaderProvider = Provider<BookmarkRawPageLoader>((ref) {
     final raw = await service.getUserBookmarksRaw(
       page: page,
       limit: BookmarksReconciler.pageLimit,
+      isSilent: true,
     );
     return parseBookmarkPage(raw);
   };

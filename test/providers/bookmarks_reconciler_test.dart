@@ -45,11 +45,17 @@ void main() {
     await storage.dispose();
   });
 
-  BookmarksReconciler buildReconciler(BookmarkRawPageLoader fetchPage) {
+  BookmarksReconciler buildReconciler(
+    BookmarkRawPageLoader fetchPage, {
+    Duration pageDelay = Duration.zero,
+    Future<void> Function(Duration)? delay,
+  }) {
     return BookmarksReconciler(
       repository: repo,
       fetchPage: fetchPage,
       preferences: prefs,
+      pageDelay: pageDelay,
+      delay: delay,
     );
   }
 
@@ -227,5 +233,74 @@ void main() {
     // 标记一次完整完成（用 fullReconcile 触发 _markFullSyncCompleted）
     await reconciler.fullReconcile('acct');
     expect(reconciler.isFullReconcileDue('acct'), isFalse);
+  });
+
+  test('fullReconcile 从第 2 页起每页等待 pageDelay，第 0 页不等待', () async {
+    final delays = <Duration>[];
+    final reconciler = buildReconciler(
+      (page) async {
+        if (page >= 2) {
+          return BookmarkPageParseResult(
+            topics: const [],
+            entries: const [],
+            moreUrl: null,
+          );
+        }
+        return BookmarkPageParseResult(
+          topics: const [],
+          entries: [
+            _entry(
+              bookmarkId: page + 1,
+              updatedAt: DateTime.utc(2026, 5, page + 1),
+            ),
+          ],
+          moreUrl: 'next',
+        );
+      },
+      pageDelay: const Duration(milliseconds: 600),
+      delay: (d) async => delays.add(d),
+    );
+
+    final report = await reconciler.fullReconcile('acct');
+    expect(report.pagesFetched, 2);
+    // 第 0 页直接请求，第 1 页、第 2 页（空尾页）各等待 1 次
+    expect(delays, const [
+      Duration(milliseconds: 600),
+      Duration(milliseconds: 600),
+    ]);
+  });
+
+  test('incrementalReconcile 跨多页时每页之间等待 pageDelay，第 0 页不等待', () async {
+    await repo.upsertEntries('acct', [
+      _entry(bookmarkId: 1, updatedAt: DateTime.utc(2026, 1, 1)),
+    ]);
+
+    final delays = <Duration>[];
+    final reconciler = buildReconciler(
+      (page) async {
+        if (page == 0) {
+          return BookmarkPageParseResult(
+            topics: const [],
+            entries: [
+              _entry(bookmarkId: 9, updatedAt: DateTime.utc(2026, 5, 1)),
+            ],
+            moreUrl: 'p1',
+          );
+        }
+        return BookmarkPageParseResult(
+          topics: const [],
+          entries: [
+            _entry(bookmarkId: 1, updatedAt: DateTime.utc(2026, 1, 1)),
+          ],
+          moreUrl: null,
+        );
+      },
+      pageDelay: const Duration(milliseconds: 600),
+      delay: (d) async => delays.add(d),
+    );
+
+    final report = await reconciler.incrementalReconcile('acct');
+    expect(report.pagesFetched, 2);
+    expect(delays, const [Duration(milliseconds: 600)]);
   });
 }
