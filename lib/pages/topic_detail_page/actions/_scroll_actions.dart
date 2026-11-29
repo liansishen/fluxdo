@@ -466,6 +466,8 @@ extension _ScrollActions on _TopicDetailPageState {
     final postIndex = posts.indexWhere((p) => p.postNumber == postNumber);
 
     if (postIndex == -1) {
+      // 回复、引用等入口只有楼层号，也需在网络请求前显示跳转骨架。
+      final load = _controller.beginProgressLoad();
       final notifier = ref.read(topicDetailProvider(params).notifier);
       final mode = notifier.viewMode;
       final service = ref.read(discourseServiceProvider);
@@ -478,7 +480,11 @@ extension _ScrollActions on _TopicDetailPageState {
               usernameFilters: mode.usernameFilters,
               filterTopLevelReplies: mode.filterTopLevelReplies,
             );
-      if (!mounted || !_jumpHistory.isCurrent(attempt)) return false;
+      if (!mounted ||
+          !_jumpHistory.isCurrent(attempt) ||
+          _controller.progressLoad.value != load) {
+        return false;
+      }
       var clearFilters = mode.jumpPolicy == TopicJumpPolicy.cancelFilter;
       if (!clearFilters &&
           mode.jumpPolicy == TopicJumpPolicy.reloadThenVerify &&
@@ -490,7 +496,11 @@ extension _ScrollActions on _TopicDetailPageState {
         );
         clearFilters = true;
       }
-      if (!mounted || !_jumpHistory.isCurrent(attempt)) return false;
+      if (!mounted ||
+          !_jumpHistory.isCurrent(attempt) ||
+          _controller.progressLoad.value != load) {
+        return false;
+      }
       // 筛选在请求途中发生变化时，结果不再属于当前视图。
       if ((_isNestedView && !switchToFlat) || notifier.viewMode != mode) {
         return false;
@@ -516,7 +526,7 @@ extension _ScrollActions on _TopicDetailPageState {
           _nestedReadingSession.enabled = false;
         });
       }
-      _controller.prepareJumpToPost(target.postNumber);
+      _controller.prepareJumpToPost(target.postNumber, load: load);
       _controller.skipNextJumpHighlight = false;
       notifier.replaceTopicForJump(loaded, clearFilters: clearFilters);
       return _controller.positioningComplete;
@@ -652,7 +662,10 @@ extension _ScrollActions on _TopicDetailPageState {
     final targetIndex = streamIndex - 1;
     final postId = stream[targetIndex];
     if (_controller.progressLoad.value?.postId == postId) return false;
-    final load = _controller.beginProgressLoad(postId, streamIndex);
+    final load = _controller.beginProgressLoad(
+      postId: postId,
+      streamIndex: streamIndex,
+    );
     final nested = _isNestedView;
     // 与服务端按楼号取窗口的做法一致，留四分之一页在目标前面。
     final count = math.min(TopicDetailNotifier.postPageSize, stream.length);
@@ -706,8 +719,7 @@ extension _ScrollActions on _TopicDetailPageState {
       return false;
     }
     if (nested) {
-      _controller.cancelProgressLoad();
-      return _positionInNestedTopic(target.postNumber, attempt);
+      return _positionInNestedTopic(target.postNumber, attempt, load: load);
     }
     _controller.prepareJumpToPost(target.postNumber, load: load);
     _controller.skipNextJumpHighlight = false;

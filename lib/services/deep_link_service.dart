@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/forum_site.dart';
 import 'site_context.dart';
@@ -20,7 +21,8 @@ import '../pages/webview_page.dart';
 import '../constants.dart';
 import '../utils/discourse_url_parser.dart';
 import '../utils/link_launcher.dart' show cdkLinkTarget;
-import 'discourse/discourse_service.dart';
+import '../providers/core_providers.dart';
+import '../widgets/common/loading_dialog.dart';
 import 'user_api_key_login_flow.dart';
 import 'user_api_key_service.dart';
 
@@ -366,8 +368,15 @@ class DeepLinkService {
   Future<void> _handleTopicBySlug(BuildContext context, String slug) async {
     try {
       debugPrint('DeepLinkService: 通过 slug 获取话题: $slug');
-      final service = DiscourseService();
-      final detail = await service.getTopicDetailBySlug(slug);
+      final service = ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(discourseServiceProvider);
+      final detail = await LoadingDialog.run(
+        context,
+        () => service.getTopicDetailBySlug(slug),
+      );
+      if (detail == null) return;
 
       if (context.mounted) {
         Navigator.of(context).push(

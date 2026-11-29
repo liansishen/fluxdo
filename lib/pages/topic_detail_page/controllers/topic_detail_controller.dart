@@ -64,12 +64,13 @@ class TopicScrollState {
 
 typedef PostSegmentRange = ({int firstScrollIndex, int lastScrollIndex});
 
-/// 一次远端选楼。即使两次选中同一楼，也只接收当前请求的结果。
+/// 一次远端选楼。按楼层号加载时，目标 ID 和流索引尚未知。
+/// 即使两次选中同一楼，也只接收当前请求的结果。
 class TopicProgressLoad {
-  TopicProgressLoad(this.postId, this.streamIndex);
+  TopicProgressLoad({this.postId, this.streamIndex});
 
-  final int postId;
-  final int streamIndex;
+  final int? postId;
+  final int? streamIndex;
   bool _awaitingLayout = false;
 }
 
@@ -184,6 +185,7 @@ class TopicDetailController extends ChangeNotifier {
   // ============ 可见性状态 Getters ============
 
   Set<int> get visiblePostNumbers => Set.unmodifiable(_visiblePostNumbers);
+  Set<int> get readPostNumbers => Set.unmodifiable(_readPostNumbers);
   int get currentVisibleStreamIndex => _currentVisibleStreamIndex;
 
   int scrollIndexForPostIndex(int postIndex) {
@@ -738,8 +740,8 @@ class TopicDetailController extends ChangeNotifier {
     }
   }
 
-  TopicProgressLoad beginProgressLoad(int postId, int streamIndex) {
-    final load = TopicProgressLoad(postId, streamIndex);
+  TopicProgressLoad beginProgressLoad({int? postId, int? streamIndex}) {
+    final load = TopicProgressLoad(postId: postId, streamIndex: streamIndex);
     progressLoad.value = load;
     _syncReadingProgress();
     return load;

@@ -17,15 +17,16 @@ import '../pages/ld_store/ld_store_links.dart';
 import '../pages/mini_app/mini_app_directory_page.dart';
 import '../pages/mini_app/mini_app_page.dart';
 import '../pages/webview_page.dart';
+import '../providers/core_providers.dart';
 import '../providers/preferences_provider.dart';
 import '../providers/selected_topic_provider.dart';
 import '../l10n/s.dart';
-import '../services/discourse/discourse_service.dart';
 import '../config/forum_site.dart';
 import '../services/site_context.dart';
 import '../services/site_switch_service.dart';
 import '../services/toast_service.dart';
 import '../widgets/common/external_link_confirm_dialog.dart';
+import '../widgets/common/loading_dialog.dart';
 import '../widgets/content/discourse_html_content/image_utils.dart';
 import '../widgets/layout/home_workspace_scope.dart';
 import 'category_navigation.dart';
@@ -187,9 +188,17 @@ Future<void> launchContentLink(
   if (url.isEmpty) return;
   if (url.startsWith('//')) url = UrlHelper.resolveUrl(url);
   if (url.startsWith('upload://')) {
-    url = await DiscourseService().resolveShortUrlForLink(url) ?? url;
+    final service = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(discourseServiceProvider);
+    final resolved = await LoadingDialog.run(
+      context,
+      () async => await service.resolveShortUrlForLink(url) ?? url,
+    );
     // 短链解析期间列表项可能已离开缓存范围并被销毁，不能再使用旧 context。
-    if (!context.mounted) return;
+    if (!context.mounted || resolved == null) return;
+    url = resolved;
   }
   // 相对链接必须由当前站解析；已知另一站主域先切站再重放导航。
   final targetUri = Uri.tryParse(url);
