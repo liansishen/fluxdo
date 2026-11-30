@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:app_icons/app_icons.dart';
 
@@ -7,6 +9,7 @@ import '../../../services/network/proxy/proxy_settings_service.dart';
 import '../../../services/network/proxy/shadowsocks_uri_parser.dart';
 import '../../../services/network/vpn_auto_toggle_service.dart';
 import '../../../services/toast_service.dart';
+import '../../../services/windows_webview_environment_service.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 
 class HttpProxyCard extends StatelessWidget {
@@ -25,6 +28,7 @@ class HttpProxyCard extends StatelessWidget {
         vpnService.enabledNotifier,
         vpnService.vpnActiveNotifier,
         vpnService.suppressionNotifier,
+        WindowsWebViewEnvironmentService.instance.proxyRestartRequiredNotifier,
       ]),
       builder: (context, _) {
         final proxySettings = proxyService.notifier.value;
@@ -63,6 +67,9 @@ class _HttpProxyCardInner extends StatelessWidget {
         // VPN 活跃 + 自动切换开启 = 接管期，代理开关在此期间一律锁定
         final vpnLocked = VpnAutoToggleService.instance.enabled &&
             VpnAutoToggleService.instance.vpnActive;
+        final restartRequired =
+            Platform.isWindows &&
+            WindowsWebViewEnvironmentService.instance.proxyRestartRequired;
 
         return SegmentedCardGroup(
           children: [
@@ -187,6 +194,29 @@ class _HttpProxyCardInner extends StatelessWidget {
                 ],
               ),
             ],
+            if (restartRequired)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Symbols.restart_alt_rounded,
+                      size: 18,
+                      color: theme.colorScheme.tertiary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.l10n.dohSettings_webViewRestartRequired,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         );
       },

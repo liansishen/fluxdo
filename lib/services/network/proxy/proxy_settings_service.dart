@@ -358,22 +358,16 @@ class ProxySettingsService {
         socket,
         host: targetUri.host,
       ).timeout(timeout);
-
-      final statusCode = await _requestAvailability(
-        secureSocket,
-        targetUri,
-        timeout: timeout,
-      );
       stopwatch.stop();
 
       return ProxyTestResult(
         success: true,
         summary: S.current.proxy_testSuccess,
-        detail: '已通过 ${settings.protocol.displayName} 代理访问 ${targetUri.host}，HTTP $statusCode',
+        detail:
+            '已通过 ${settings.protocol.displayName} 代理与 ${targetUri.host} 完成 TLS 握手',
         targetUrl: targetUri.toString(),
         testedAt: DateTime.now(),
         latency: stopwatch.elapsed,
-        statusCode: statusCode,
       );
     } on TimeoutException {
       stopwatch.stop();
@@ -572,45 +566,6 @@ class ProxySettingsService {
       await reader.readExact(remainLength, timeout);
     } finally {
       reader.pause();
-    }
-  }
-
-  Future<int> _requestAvailability(
-    SecureSocket socket,
-    Uri targetUri, {
-    required Duration timeout,
-  }) async {
-    var path = targetUri.path.isEmpty ? '/' : targetUri.path;
-    if (targetUri.hasQuery) {
-      path = '$path?${targetUri.query}';
-    }
-
-    final request = StringBuffer()
-      ..write('GET $path HTTP/1.1\r\n')
-      ..write('Host: ${targetUri.host}\r\n')
-      ..write('User-Agent: ${AppConstants.userAgent}\r\n')
-      ..write('Accept: */*\r\n')
-      ..write('Connection: close\r\n\r\n');
-    socket.add(utf8.encode(request.toString()));
-    await socket.flush();
-
-    final reader = _SocketByteReader(socket);
-    try {
-      final responseBytes = await reader.readUntilHeaderEnd(timeout);
-      final statusLine = ascii
-          .decode(responseBytes, allowInvalid: true)
-          .split('\r\n')
-          .first
-          .trim();
-      final parts = statusLine.split(RegExp(r'\s+'));
-      final code = parts.length > 1 ? parts[1] : null;
-      final statusCode = int.tryParse(code ?? '');
-      if (statusCode == null) {
-        throw HttpException('目标站点响应异常：$statusLine');
-      }
-      return statusCode;
-    } finally {
-      await reader.cancel();
     }
   }
 

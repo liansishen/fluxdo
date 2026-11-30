@@ -332,9 +332,10 @@ class NetworkSettingsService {
   NetworkSettings get current => notifier.value;
 
   /// 内置网页的 MITM 是否走 HTTP/2（按请求转发到上游、多路复用）。
-  /// 安卓开：和 App 自己的请求走同一种连接（h2 + 同一指纹），原样字节拷贝的 h1 MITM
-  /// 上游只能谈 HTTP/1.1，指纹与原生请求对不上；其余平台关。不再提供开关
-  static bool get webViewH2Mitm => Platform.isAndroid;
+  /// Android / Windows / Linux 统一开启：让 WebView 与 Dio 走同一种连接
+  /// （h2 + 同一上游连接池），消除 h1 签发 / h2 重放的协议与出口割裂；不再提供开关
+  static bool get webViewH2Mitm =>
+      Platform.isAndroid || Platform.isWindows || Platform.isLinux;
 
   /// 旧的「服务端 IP」改记为自定义节点：只在还没填自定义节点、且写法有效时迁移；
   /// 能不能用仍由引擎探测决定（不在 Cloudflare 网段或连不上的会被引擎忽略）
@@ -364,10 +365,11 @@ class NetworkSettingsService {
     required bool browserTls,
     bool isPacOnlySystemProxy = false,
   }) {
-    if (dohEnabled || hasApplicationProxy) return false;
+    if (dohEnabled) return false;
     if (isAndroid) return browserTls;
-    // PAC-only 系统代理无法在网关侧求值，不劫持交由原生直连跟随系统。
-    if (isWindows) return !isPacOnlySystemProxy;
+    // 应用内代理优先级高于系统代理；仅在无应用内代理且系统为 PAC-only 代理时，
+    // 网关无法求值 PAC，不劫持交由原生直连跟随系统。
+    if (isWindows) return hasApplicationProxy || !isPacOnlySystemProxy;
     if (isLinux) return true;
     return false;
   }
@@ -378,22 +380,24 @@ class NetworkSettingsService {
     return proxyService.isEnabled && proxyService.registryConfig.proxyUrl == null;
   }
 
-  /// 加速关着（含 VPN 自动让路）、也没有上游代理时，安卓仍为浏览器指纹起本地网关：
-  /// 系统 DNS（开着 VPN 就是 VPN 的）、不做 ECH 和优选。内置网页也经它中转（MITM），
-  /// 和原生请求按同一份采自 WebView 的指纹出去，采样（握手、h2 前言、头顺序、Client
-  /// Hints）也照常进行。
+  /// 加速关着（含 VPN 自动让路与上游代理期间）时，安卓若开启浏览器指纹则保留本地网关：
+  /// 系统 DNS（或上游代理）、不做 ECH 和优选。内置网页也经它中转（MITM），
+  /// 和原生请求按同一份采自 WebView 的指纹与协议栈出去。
   ///
   /// CF 对原生连接收紧的站点（2026-11-10 实测 IDC Flare）认握手不认 cf_clearance：
   /// 同一枚值浏览器指纹的连接 200，Dart 自己握手的连接（含关掉指纹的网关）验证多少轮
   /// 都 403，登录时兑换令牌也就过不去
-  bool get fingerprintOnlyGateway =>
-      Platform.isAndroid &&
-      !current.dohEnabled &&
-      !_proxyService.current.isValid &&
-      current.browserTls;
+  bool get fingerprintOnlyGateway => shouldUseLocalOnlyGateway(
+    isAndroid: Platform.isAndroid,
+    isWindows: false,
+    isLinux: false,
+    dohEnabled: current.dohEnabled,
+    hasApplicationProxy: _proxyService.current.isValid,
+    browserTls: current.browserTls,
+  );
 
-  /// 桌面端（Windows / Linux）加速关着且无应用代理时，仍保留无 DoH / 无优选的本地同源网关：
-  /// 走系统 DNS 与固定系统代理，让 Dio 与内置网页统一经同一 Rust HTTP/2 出口转发，
+  /// 桌面端（Windows / Linux）加速关着时（含直连、固定系统代理和应用内上游代理），
+  /// 仍保留无 DoH / 无优选的本地同源网关：统一经 Rust HTTP/2 出口转发 Dio 与内置网页，
   /// 避免退回 dart:io HttpClient HTTP/1.1 导致 cf_clearance 验证循环。
   bool get sameOriginOnlyGateway => shouldUseLocalOnlyGateway(
     isAndroid: false,
@@ -1486,7 +1490,7 @@ class NetworkSettingsService {
   }
 
   void _handleWebViewAdapterSettingsChanged() {
-    if (_prefs == null || !shouldRunLocalProxy) return;
+    if (_prefs == null || !_shouldRunProxyProcess) return;
     _scheduleApplyProxyState();
     _touch();
   }

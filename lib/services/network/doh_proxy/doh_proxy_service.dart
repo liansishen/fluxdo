@@ -1471,7 +1471,7 @@ int startFfiWithPreferredPortRetry({
   required int preferredPort,
   required int Function(int port) startAttempt,
   void Function(Duration delay)? sleepFn,
-  int maxPreferredRetries = 6,
+  int maxPreferredRetries = 10,
   Duration retryDelay = const Duration(milliseconds: 50),
 }) {
   if (preferredPort <= 0) {

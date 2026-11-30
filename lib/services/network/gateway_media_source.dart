@@ -26,7 +26,8 @@ class GatewayMediaSource {
   static Map<String, Object?> diagnostics() {
     final settings = NetworkSettingsService.instance;
     return {
-      'gatewayMode': settings.isGatewayMode,
+      'gatewayMode': settings.routesAppThroughGateway,
+      'dohGatewayMode': settings.isGatewayMode,
       'dohEnabled': settings.current.dohEnabled,
       'hasProxyPort': settings.current.proxyPort != null,
     };
@@ -37,7 +38,7 @@ class GatewayMediaSource {
     final settings = NetworkSettingsService.instance;
     return rewrite(
       Uri.parse(url),
-      gatewayMode: settings.isGatewayMode,
+      gatewayMode: settings.routesAppThroughGateway,
       port: settings.current.proxyPort,
     );
   }
