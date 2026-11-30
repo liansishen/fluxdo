@@ -97,7 +97,9 @@ class TopicDetailController extends ChangeNotifier {
   final ValueNotifier<bool> isPositionedNotifier = ValueNotifier<bool>(false);
 
   Completer<bool>? _positioningComplete;
+  TopicScrollState? _preJumpScrollState;
   int _pendingScrollCount = 0;
+  int _postScrollEpoch = 0;
   int? _confirmedStreamIndex;
 
   Future<bool> get positioningComplete => isPositioned
@@ -264,9 +266,13 @@ class TopicDetailController extends ChangeNotifier {
       return false;
     }
 
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _handleUserScroll();
+    }
     if (notification is ScrollUpdateNotification &&
         notification.dragDetails != null) {
-      onUserScroll?.call();
+      _handleUserScroll();
       _handleBottomBarScrollDelta(notification.scrollDelta ?? 0);
     }
 
@@ -279,8 +285,38 @@ class TopicDetailController extends ChangeNotifier {
 
   /// 处理桌面端鼠标滚轮/触控板滚动，避免依赖 dragDetails。
   void handlePointerScroll(double delta) {
-    if (delta != 0) onUserScroll?.call();
+    if (delta != 0) _handleUserScroll();
     _handleBottomBarScrollDelta(delta);
+  }
+
+  void _handleUserScroll() {
+    if (hasPendingPostScroll ||
+        _positioningComplete != null ||
+        progressLoad.value != null) {
+      final preJump = _preJumpScrollState;
+      _preJumpScrollState = null;
+      pendingHighlightPostNumber = null;
+      _cancelPostScroll();
+      if (preJump != null &&
+          !_scrollState.hasInitialScrolled &&
+          !_scrollState.isPositioned) {
+        // 撤销尚未布局完成的本地跳楼，保留用户原本的中心锚点与可见态。
+        positionRevision++;
+        _updateScrollState(
+          preJump.copyWith(
+            clearJumpTarget: true,
+            clearKeyboardSelected: true,
+          ),
+        );
+      } else {
+        // 用户接管后，调用方不能把取消误作映射未就绪而重新定位。
+        if (_scrollState.jumpTargetPostNumber != null) {
+          clearJumpTarget();
+        }
+        selectKeyboardPostNumber(null);
+      }
+    }
+    onUserScroll?.call();
   }
 
   /// 主动跳转记录了返回锚点时展开底栏，让用户知道已记住来源；后续下滑会照常自动收起。
@@ -399,7 +435,7 @@ class TopicDetailController extends ChangeNotifier {
     return true;
   }
 
-  /// 滚动到指定帖子（近距跳转，目标已渲染），返回是否收敛到布局范围。
+  /// 滚动到指定帖子（近距跳转，目标已渲染），返回是否按实际落点到达或贴合自然边界。
   ///
   /// 用 jumpTo 而非 animateTo：动画窗口内维度收缩会留下越界位置，
   /// 触底回弹的成因见 [AutoScrollJump.jumpToRenderedScrollIndex]。
@@ -413,6 +449,7 @@ class TopicDetailController extends ChangeNotifier {
     if (postIndex == -1) return false;
 
     final scrollIndex = scrollIndexForPostIndex(postIndex);
+    final epoch = ++_postScrollEpoch;
     _pendingScrollCount++;
     if (confirmedStreamIndex != null) {
       _confirmedStreamIndex = confirmedStreamIndex;
@@ -420,7 +457,19 @@ class TopicDetailController extends ChangeNotifier {
     }
     try {
       await scrollController.jumpToRenderedScrollIndex(scrollIndex);
-      return scrollController.isIndexStateInLayoutRange(scrollIndex);
+      if (epoch != _postScrollEpoch || !scrollController.hasClients) {
+        return false;
+      }
+      // 底层取消或布局偏移可能导致偏移未到位，成功必须由实际落点确认。
+      final reveal = scrollController.topAlignOffsetForScrollIndex(scrollIndex);
+      if (reveal == null) return false;
+      final position = scrollController.position;
+      // 窗口末尾不足一屏时接受自然边界，不补空白或等待分页。
+      final target = reveal.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      return (target - position.pixels).abs() <= 0.5;
     } finally {
       _pendingScrollCount--;
       if (confirmedStreamIndex != null) {
@@ -455,6 +504,7 @@ class TopicDetailController extends ChangeNotifier {
   }
 
   void _cancelPostScroll({TopicProgressLoad? keepLoad}) {
+    _postScrollEpoch++;
     final completer = _positioningComplete;
     _positioningComplete = null;
     if (completer != null && !completer.isCompleted) {
@@ -512,6 +562,7 @@ class TopicDetailController extends ChangeNotifier {
 
   /// 准备跳转到帖子（重新加载数据）
   void prepareJumpToPost(int postNumber, {TopicProgressLoad? load}) {
+    _preJumpScrollState = null;
     _cancelPostScroll(keepLoad: load);
     _positioningComplete = Completer<bool>();
     load?._awaitingLayout = true;
@@ -533,6 +584,7 @@ class TopicDetailController extends ChangeNotifier {
 
   /// 准备刷新
   void prepareRefresh(int anchorPostNumber, {bool skipHighlight = false}) {
+    _preJumpScrollState = null;
     _updateScrollState(
       TopicScrollState(
         showBackToTop: _scrollState.showBackToTop,
@@ -566,6 +618,7 @@ class TopicDetailController extends ChangeNotifier {
 
   /// 标记定位完成
   void markPositioned() {
+    _preJumpScrollState = null;
     if (!_scrollState.isPositioned) {
       _scrollState = _scrollState.copyWith(isPositioned: true);
       if (progressLoad.value?._awaitingLayout == true) {
@@ -606,7 +659,10 @@ class TopicDetailController extends ChangeNotifier {
 
   /// 本地跳转到帖子（不重新请求，仅重置视图中心）
   void jumpToPostLocally(int postNumber) {
+    final preJump =
+        _preJumpScrollState ?? (_scrollState.isPositioned ? _scrollState : null);
     _cancelPostScroll();
+    _preJumpScrollState = preJump;
     _positioningComplete = Completer<bool>();
     _viewportReadingPosition = null;
     positionRevision++;

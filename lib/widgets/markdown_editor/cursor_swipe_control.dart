@@ -13,6 +13,7 @@ library;
 
 import 'dart:async';
 
+import 'package:common_ui/common_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -298,25 +299,31 @@ class _CursorSwipeControlState extends State<CursorSwipeControl> {
         label: _selecting ? '选择模式:滑动选择文本,单击退出' : '按住滑动移动光标,单击进入选择模式',
         child: Container(
           key: const ValueKey('cursor-swipe-knob'),
-          width: 48,
-          height: 48,
+          width: 36,
+          height: 30,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: active
-                ? scheme.primary.withValues(alpha: _dragging ? 0.18 : 0.12)
+                ? context.emphasis.accent.withValues(
+                    alpha: _dragging ? 0.18 : 0.12,
+                  )
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
+            shape: RoundedSuperellipseBorder(
+              borderRadius: context.shapes.borderRadius(11),
+            ),
           ),
           child: _selecting
               ? Icon(
                   Symbols.text_select_start_rounded,
-                  size: 20,
-                  color: scheme.primary,
+                  size: 18,
+                  color: context.emphasis.accent,
                 )
               : FaIcon(
                   FontAwesomeIcons.iCursor,
-                  size: 19,
-                  color: active ? scheme.primary : scheme.onSurfaceVariant,
+                  size: 16,
+                  color: active
+                      ? context.emphasis.selected
+                      : scheme.onSurfaceVariant,
                 ),
         ),
       ),

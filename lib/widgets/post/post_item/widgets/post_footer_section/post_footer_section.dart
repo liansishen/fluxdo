@@ -113,6 +113,12 @@ class PostFooterSection extends ConsumerStatefulWidget {
   final int? categoryId;
   final PostAssignmentInfo? assignmentInfo;
 
+  /// 紧凑无底色操作栏（树形视图使用）
+  final bool compactActions;
+
+  /// 紧凑操作栏左侧元信息（如时间与楼层号）
+  final Widget? actionMetaSlot;
+
   const PostFooterSection({
     super.key,
     required this.post,
@@ -145,6 +151,8 @@ class PostFooterSection extends ConsumerStatefulWidget {
     this.actionsOnly = false,
     this.categoryId,
     this.assignmentInfo,
+    this.compactActions = false,
+    this.actionMetaSlot,
   });
 
   @override
@@ -371,6 +379,8 @@ class _PostFooterSectionState extends ConsumerState<PostFooterSection> {
         canBoost: _canBoost,
         hasBoosts: _boosts.isNotEmpty && !(widget.danmakuActive == true),
         isPostVotingTopic: widget.isPostVotingTopic,
+        compact: widget.compactActions,
+        metaSlot: widget.actionMetaSlot,
         leadingSlot: (widget.isPostVotingTopic && widget.showVotingControl)
             ? PostVotingControl(
                 post: widget.post,
@@ -505,7 +515,7 @@ class _PostFooterSectionState extends ConsumerState<PostFooterSection> {
             ],
           ],
           if (!widget.actionsOnly) ...[
-            const SizedBox(height: 12),
+            if (!widget.compactActions) const SizedBox(height: 12),
             _buildActionBar(isGuest, isOwnPost, theme),
           ],
           // 问答话题:评论区(官方语义——问题帖与顶层答案帖下方,

@@ -14,7 +14,7 @@ class ComposerDesktopViewport extends InheritedWidget {
   final double topInset;
   final bool terminal;
   static const sideMargin = 24.0;
-  static const railWidth = 56.0;
+  static const railWidth = 46.0;
   static const documentSideInset = sideMargin + railWidth + 24;
 
   double get availableHeight => size.height - topInset;
@@ -24,7 +24,7 @@ class ComposerDesktopViewport extends InheritedWidget {
       ? 48
       : useRail
       ? 24
-      : 88;
+      : 74;
 
   static ComposerDesktopViewport? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ComposerDesktopViewport>();

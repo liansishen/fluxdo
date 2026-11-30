@@ -1,3 +1,5 @@
+import 'package:app_icons/app_icons.dart';
+import 'package:common_ui/common_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:m3e_ui/m3e_ui.dart';
@@ -11,7 +13,6 @@ import '../../providers/nested_topic_provider.dart';
 import '../../providers/preferences_provider.dart';
 import '../../utils/blocked_user_filter.dart';
 import '../../utils/dialog_utils.dart';
-import '../common/app_bottom_sheet.dart';
 import 'nested_post_card.dart';
 
 /// 打开深层嵌套子树弹框
@@ -101,6 +102,7 @@ class _NestedThreadSheetContentState
   late List<NestedNode> _children;
   bool _hasMore = false;
   bool _isLoadingMore = false;
+  bool _loadMoreFailed = false;
   int _page = 0;
   final Map<int, bool> _expansionState = {};
   final NestedViewportController _viewport = NestedViewportController();
@@ -137,7 +139,10 @@ class _NestedThreadSheetContentState
 
   Future<void> _loadChildren() async {
     if (_isLoadingMore) return;
-    setState(() => _isLoadingMore = true);
+    setState(() {
+      _isLoadingMore = true;
+      _loadMoreFailed = false;
+    });
     try {
       final notifier = ref.read(nestedTopicProvider(widget.params).notifier);
       final response = await notifier.loadChildren(
@@ -147,14 +152,21 @@ class _NestedThreadSheetContentState
       );
       if (!mounted) return;
       setState(() {
-        _children.addAll(response.children);
+        final ids = _children.map((node) => node.post.id).toSet();
+        _children.addAll(
+          response.children.where((node) => ids.add(node.post.id)),
+        );
         _hasMore = response.hasMore;
         _page = response.page + 1;
         _isLoadingMore = false;
+        _loadMoreFailed = false;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoadingMore = false);
+      setState(() {
+        _isLoadingMore = false;
+        _loadMoreFailed = true;
+      });
     }
   }
 
@@ -197,6 +209,13 @@ class _NestedThreadSheetContentState
                   _interacted = true;
                 }
                 _viewport.scheduleSample();
+                if (_hasMore &&
+                    !_isLoadingMore &&
+                    !_loadMoreFailed &&
+                    notification.metrics.pixels >=
+                        notification.metrics.maxScrollExtent - 300) {
+                  _loadChildren();
+                }
                 return false;
               },
               child: ListView(
@@ -227,22 +246,46 @@ class _NestedThreadSheetContentState
                       onQuoteSelection: widget.onQuoteSelection,
                       expansionState: _expansionState,
                     ),
-                  // 加载更多
-                  if (_hasMore)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      child: _isLoadingMore
-                          ? const Center(child: LoadingSpinner(size: 20))
-                          : Center(
-                              child: TextButton(
-                                onPressed: _loadChildren,
-                                child: Text(context.l10n.nested_loadMore),
-                              ),
+                  // 触底自动加载更多；失败时降级为点击重试
+                  if (_hasMore || _isLoadingMore || _loadMoreFailed)
+                    if (_loadMoreFailed)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Center(
+                          child: GestureDetector(
+                            onTap: _loadChildren,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Symbols.refresh_rounded,
+                                  size: 16,
+                                  color: context.emphasis.accent,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  context.l10n.topicDetail_loadFailedTapRetry,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: context.emphasis.accent,
+                                  ),
+                                ),
+                              ],
                             ),
-                    ),
+                          ),
+                        ),
+                      )
+                    else if (_isLoadingMore)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Center(child: LoadingSpinner(size: 20)),
+                      ),
                 ],
               ),
             ),
