@@ -30,9 +30,10 @@ import 'theme_provider.dart';
 
 /// 嵌套视图连接线样式
 enum NestedLineStyle {
-  auto, // 自适应（移动端竖线，桌面端 L 线）
-  lLine, // 始终 L 形连接线
-  straight; // 始终简化竖线
+  auto, // 自适应（移动端紧凑时间线，宽屏舒展时间线）
+  timeline, // 时间线（根楼层大头像与楼层标签，极细圆弧支线）
+  lLine, // 经典 L 形连接线
+  straight; // 极简竖线（内联头像，最大正文宽度）
 
   static NestedLineStyle fromString(String? value) {
     return NestedLineStyle.values.firstWhere(
@@ -280,7 +281,7 @@ class AppPreferences {
   /// 默认使用树形视图
   final bool defaultNestedView;
 
-  /// 嵌套视图连接线样式（恒为自适应，设置里不再提供选择）
+  /// 嵌套视图连接线样式
   final NestedLineStyle nestedLineStyle;
 
   /// 书签页默认打开方式（桌面端与手机端均生效）
@@ -703,12 +704,12 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   static const String _showTopicCreationTimeKey =
       'pref_show_topic_creation_time';
   static const String _defaultNestedViewKey = 'pref_default_nested_view';
+  static const String _nestedLineStyleKey = 'pref_nested_line_style';
 
   /// 已从设置里拿掉、行为固定为默认值的偏好（小尾巴自适应帧率恒开、
-  /// 树形连接线恒为自适应、废弃的局部浮窗玻璃开关）：启动时把旧值清掉，不再读它们
+  /// 废弃的局部浮窗玻璃开关）：启动时把旧值清掉，不再读它们
   static const List<String> _retiredKeys = [
     'pref_adaptive_signature_frame_rate',
-    'pref_nested_line_style',
     'pref_bottom_nav_floating_blur',
   ];
   static const String _bookmarksOpenModeKey = 'pref_bookmarks_open_mode';
@@ -820,6 +821,9 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
           showTopicCreationTime:
               _prefs.getBool(_showTopicCreationTimeKey) ?? true,
           defaultNestedView: _prefs.getBool(_defaultNestedViewKey) ?? false,
+          nestedLineStyle: NestedLineStyle.fromString(
+            _prefs.getString(_nestedLineStyleKey),
+          ),
           bookmarksOpenMode: BookmarksOpenMode.fromString(
             _prefs.getString(_bookmarksOpenModeKey),
           ),
@@ -1246,6 +1250,12 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   Future<void> setDefaultNestedView(bool enabled) async {
     state = state.copyWith(defaultNestedView: enabled);
     await _prefs.setBool(_defaultNestedViewKey, enabled);
+  }
+
+  Future<void> setNestedLineStyle(NestedLineStyle style) async {
+    if (state.nestedLineStyle == style) return;
+    state = state.copyWith(nestedLineStyle: style);
+    await _prefs.setString(_nestedLineStyleKey, style.name);
   }
 
   Future<void> setBookmarksOpenMode(BookmarksOpenMode mode) async {

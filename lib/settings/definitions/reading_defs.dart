@@ -1,8 +1,9 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:app_icons/app_icons.dart';
+import 'package:common_ui/common_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/s.dart';
@@ -168,6 +169,29 @@ List<SettingsGroup> buildReadingGroups(BuildContext context) {
           getValue: (ref) => ref.watch(preferencesProvider).defaultNestedView,
           onChanged: (ref, v) =>
               ref.read(preferencesProvider.notifier).setDefaultNestedView(v),
+        ),
+        CustomModel(
+          id: 'nestedLineStyle',
+          title: l10n.nested_lineStyle,
+          builder: (context, ref) {
+            final currentStyle = ref.watch(preferencesProvider).nestedLineStyle;
+            final l = context.l10n;
+            return ListTile(
+              leading: Icon(
+                Symbols.linear_scale_rounded,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: Text(l.nested_lineStyle),
+              subtitle: Text(switch (currentStyle) {
+                NestedLineStyle.auto => l.nested_lineStyleAuto,
+                NestedLineStyle.timeline => l.nested_lineStyleTimeline,
+                NestedLineStyle.lLine => l.nested_lineStyleL,
+                NestedLineStyle.straight => l.nested_lineStyleStraight,
+              }),
+              trailing: const Icon(Symbols.chevron_right_rounded),
+              onTap: () => _showLineStylePicker(context, ref, currentStyle),
+            );
+          },
         ),
         // 进度条手势的几项收在子页里，这里只留一个入口
         ActionModel(
@@ -440,6 +464,86 @@ List<SettingsGroup> buildProgressGestureGroups(BuildContext context) {
       ],
     ),
   ];
+}
+
+void _showLineStylePicker(
+  BuildContext context,
+  WidgetRef ref,
+  NestedLineStyle current,
+) {
+  final l10n = context.l10n;
+  final theme = Theme.of(context);
+  final options = [
+    (
+      NestedLineStyle.auto,
+      l10n.nested_lineStyleAuto,
+      l10n.nested_lineStyleAutoDesc,
+    ),
+    (
+      NestedLineStyle.timeline,
+      l10n.nested_lineStyleTimeline,
+      l10n.nested_lineStyleTimelineDesc,
+    ),
+    (
+      NestedLineStyle.lLine,
+      l10n.nested_lineStyleL,
+      l10n.nested_lineStyleLDesc,
+    ),
+    (
+      NestedLineStyle.straight,
+      l10n.nested_lineStyleStraight,
+      l10n.nested_lineStyleStraightDesc,
+    ),
+  ];
+
+  showAppDialog<NestedLineStyle>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: Text(l10n.nested_lineStyle),
+      children: [
+        for (final (style, label, desc) in options)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, style),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    style == current
+                        ? Symbols.radio_button_checked_rounded
+                        : Symbols.radio_button_unchecked_rounded,
+                    color: style == current ? context.emphasis.selected : null,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(label, style: theme.textTheme.bodyMedium),
+                      const SizedBox(height: 2),
+                      Text(
+                        desc,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  ).then((selected) {
+    if (selected != null) {
+      ref.read(preferencesProvider.notifier).setNestedLineStyle(selected);
+    }
+  });
 }
 
 void _showBookmarksOpenModePicker(

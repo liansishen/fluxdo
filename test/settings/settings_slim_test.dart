@@ -65,14 +65,13 @@ void main() {
 
     expect(reading, hasLength(3));
     final readingIds = reading.expand((g) => g.items).map((i) => i.id).toSet();
-    expect(readingIds, contains('progressGestures'));
+    expect(readingIds, containsAll(['progressGestures', 'nestedLineStyle']));
     // 收进子页的、和固定成默认行为的，主页上都不该再有
     for (final id in [
       'progressGesturesEnabled',
       'progressGestureSwipeLeft',
       'progressGestureMenuActions',
       'adaptiveSignatureFrameRate',
-      'nestedLineStyle',
     ]) {
       expect(readingIds, isNot(contains(id)), reason: id);
     }
@@ -208,7 +207,6 @@ void main() {
   test('已从设置里拿掉的偏好：旧值被清掉，行为回到默认', () async {
     SharedPreferences.setMockInitialValues({
       'pref_adaptive_signature_frame_rate': false,
-      'pref_nested_line_style': 'lLine',
     });
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(
@@ -218,9 +216,32 @@ void main() {
 
     final state = container.read(preferencesProvider);
     expect(state.adaptiveSignatureFrameRate, isTrue);
-    expect(state.nestedLineStyle, NestedLineStyle.auto);
     await Future<void>.delayed(Duration.zero);
     expect(prefs.containsKey('pref_adaptive_signature_frame_rate'), isFalse);
-    expect(prefs.containsKey('pref_nested_line_style'), isFalse);
+  });
+
+  test('树形连接线样式支持读取与持久化 4 档配置', () async {
+    SharedPreferences.setMockInitialValues({
+      'pref_nested_line_style': 'timeline',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    );
+    addTearDown(container.dispose);
+
+    expect(
+      container.read(preferencesProvider).nestedLineStyle,
+      NestedLineStyle.timeline,
+    );
+
+    await container
+        .read(preferencesProvider.notifier)
+        .setNestedLineStyle(NestedLineStyle.straight);
+    expect(
+      container.read(preferencesProvider).nestedLineStyle,
+      NestedLineStyle.straight,
+    );
+    expect(prefs.getString('pref_nested_line_style'), 'straight');
   });
 }

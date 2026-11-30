@@ -48,6 +48,7 @@ class NestedTopicState {
   final String sort;
   final List<int> pinnedPostIds;
   final bool isLoadingMore;
+  final bool loadMoreFailed;
   final List<int> newRootPostIds;
   final NestedChildCreatedEvent? lastChildCreated;
 
@@ -75,6 +76,7 @@ class NestedTopicState {
     this.sort = 'old',
     this.pinnedPostIds = const [],
     this.isLoadingMore = false,
+    this.loadMoreFailed = false,
     this.newRootPostIds = const [],
     this.lastChildCreated,
     this.contextMode = false,
@@ -95,6 +97,7 @@ class NestedTopicState {
     String? sort,
     List<int>? pinnedPostIds,
     bool? isLoadingMore,
+    bool? loadMoreFailed,
     List<int>? newRootPostIds,
     NestedChildCreatedEvent? lastChildCreated,
     bool clearLastChildCreated = false,
@@ -113,6 +116,7 @@ class NestedTopicState {
       sort: sort ?? this.sort,
       pinnedPostIds: pinnedPostIds ?? this.pinnedPostIds,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      loadMoreFailed: loadMoreFailed ?? this.loadMoreFailed,
       newRootPostIds: newRootPostIds ?? this.newRootPostIds,
       lastChildCreated: clearLastChildCreated
           ? null
@@ -207,7 +211,9 @@ class NestedTopicNotifier extends AsyncNotifier<NestedTopicState> {
     }
 
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    state = AsyncValue.data(current.copyWith(isLoadingMore: true));
+    state = AsyncValue.data(
+      current.copyWith(isLoadingMore: true, loadMoreFailed: false),
+    );
 
     try {
       final service = ref.read(discourseServiceProvider);
@@ -234,6 +240,7 @@ class NestedTopicNotifier extends AsyncNotifier<NestedTopicState> {
           hasMoreRoots: response.hasMoreRoots,
           currentPage: nextPage,
           isLoadingMore: false,
+          loadMoreFailed: false,
         ),
       );
     } catch (e) {
@@ -244,7 +251,9 @@ class NestedTopicNotifier extends AsyncNotifier<NestedTopicState> {
         return;
       }
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-      state = AsyncValue.data(latest.copyWith(isLoadingMore: false));
+      state = AsyncValue.data(
+        latest.copyWith(isLoadingMore: false, loadMoreFailed: true),
+      );
     }
   }
 
