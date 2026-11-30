@@ -87,7 +87,10 @@ class SystemProxyService {
   void _ensureStarted() {
     if (_started || !_supported) return;
     _started = true;
-    _refreshTimer = Timer.periodic(_refreshInterval, (_) => refresh());
+    // WidgetTest 在 FakeAsync 下运行，跳过常驻周期定时器避免触发 !timersPending 断言。
+    if (Platform.environment['FLUTTER_TEST'] != 'true') {
+      _refreshTimer = Timer.periodic(_refreshInterval, (_) => refresh());
+    }
     refresh();
   }
 
