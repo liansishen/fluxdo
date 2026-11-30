@@ -1,3 +1,4 @@
+import 'package:common_ui/common_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:app_icons/app_icons.dart';
 
@@ -26,7 +27,7 @@ class ComposerToolGlyph extends StatelessWidget {
 /// 公开供富文本工具面板复用 —— 两种模式的面板必须长得一模一样，
 /// 否则用户切模式会以为进了别的功能。
 class ToolCellBody extends StatelessWidget {
-  static const iconExtent = 52.0;
+  static const iconExtent = 44.0;
 
   final Widget icon;
   final String label;
@@ -47,27 +48,30 @@ class ToolCellBody extends StatelessWidget {
     final highlight = pinned;
 
     return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.start,
       children: [
+        const SizedBox(height: 2),
         Stack(
           clipBehavior: Clip.none,
           children: [
             Container(
               width: iconExtent,
               height: iconExtent,
-              decoration: BoxDecoration(
+              decoration: ShapeDecoration(
                 color: highlight
                     ? theme.colorScheme.primaryContainer
                     : theme.colorScheme.surfaceContainerHighest.withValues(
                         alpha: 0.6,
                       ),
-                borderRadius: BorderRadius.circular(14),
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: context.shapes.borderRadius(12),
+                ),
               ),
               alignment: Alignment.center,
               // 通过 IconTheme 统一图标尺寸和颜色（兼容 FaIcon 和 Icon）
               child: IconTheme.merge(
                 data: IconThemeData(
-                  size: 20,
+                  size: 19,
                   color: highlight
                       ? theme.colorScheme.onPrimaryContainer
                       : theme.colorScheme.onSurfaceVariant,
@@ -81,8 +85,8 @@ class ToolCellBody extends StatelessWidget {
                 right: -4,
                 top: -4,
                 child: Container(
-                  width: 18,
-                  height: 18,
+                  width: 17,
+                  height: 17,
                   decoration: BoxDecoration(
                     color: pinned
                         ? theme.colorScheme.primary
@@ -94,7 +98,7 @@ class ToolCellBody extends StatelessWidget {
                   ),
                   child: Icon(
                     pinned ? Symbols.check_rounded : Symbols.add_rounded,
-                    size: 12,
+                    size: 11,
                     color: pinned
                         ? theme.colorScheme.onPrimary
                         : theme.colorScheme.onSurfaceVariant,
@@ -103,15 +107,20 @@ class ToolCellBody extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: theme.colorScheme.onSurfaceVariant,
+        const SizedBox(height: 3),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
         ),
       ],
     );

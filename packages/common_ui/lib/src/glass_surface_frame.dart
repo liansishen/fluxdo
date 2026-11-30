@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'glass_settings.dart';
 import 'glass_surface.dart';
+import 'ui_shapes.dart';
 
 export 'glass_edge_painter.dart';
 
@@ -13,18 +14,24 @@ class GlassSurfaceFrame extends StatelessWidget {
     required this.child,
     this.enabled = true,
     this.recipe = GlassRecipe.navigation,
+    this.bottomFlat = false,
   });
   final double radius;
   final Widget child;
   final bool enabled;
   final GlassRecipe recipe;
 
+  /// 底边平贴键盘或面板时仅保留顶部圆角，避免底部露出缝隙。
+  final bool bottomFlat;
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(radius),
-    );
+    final resolvedRadius = context.shapes.resolve(radius);
+    final borderRadius = bottomFlat
+        ? BorderRadius.vertical(top: Radius.circular(resolvedRadius))
+        : BorderRadius.circular(resolvedRadius);
+    final shape = RoundedSuperellipseBorder(borderRadius: borderRadius);
     final solid = GlassSettingsScope.of(context).solid;
     return DecoratedBox(
       decoration: ShapeDecoration(
@@ -37,6 +44,7 @@ class GlassSurfaceFrame extends StatelessWidget {
                   color: Colors.black.withValues(alpha: isDark ? 0.052 : 0.068),
                   blurRadius: isDark ? 7 : 8,
                   spreadRadius: -0.75,
+                  offset: bottomFlat ? const Offset(0, -1) : Offset.zero,
                 ),
                 BoxShadow(
                   color: Colors.black.withValues(alpha: isDark ? 0.010 : 0.014),
@@ -45,14 +53,14 @@ class GlassSurfaceFrame extends StatelessWidget {
                 ),
               ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
+      child: ClipRSuperellipse(
+        borderRadius: borderRadius,
         child: GlassSurface(
           recipe: recipe,
           shape: shape,
           enabled: enabled,
           drawFallbackBorder: false,
-          fallbackBorderRadius: radius,
+          fallbackBorderRadius: bottomFlat ? null : resolvedRadius,
           child: child,
         ),
       ),
